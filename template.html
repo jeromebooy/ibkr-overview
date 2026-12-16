@@ -945,16 +945,26 @@
       const livePill = document.getElementById('hero-live-pill');
       const flexRec = document.getElementById('hero-flex-reconcile');
 
+      const buildSrc = appData.quoteSource || 'Flex';
+      const buildTime = appData.lastUpdatedUtc ? ` · ${appData.lastUpdatedUtc}` : '';
+      const flexRefDate = appData.flexDate || m.flexLatest.d;
+      document.getElementById('cutoff-date-text').textContent = fmtDate(flexRefDate);
+
       if (m.hasLive) {
         dot.style.background = 'var(--port)';
         const tsStr = lastQuoteUpdateTs ? new Date(lastQuoteUpdateTs).toLocaleTimeString('zh-CN', { hour12: false }) : '已校准';
         statusTxt.innerHTML = `行情估值: <strong class="font-medium text-port">实时/校准 (${m.liveCount}/${pos.length} · ${tsStr})</strong>`;
         livePill.classList.remove('hidden');
         flexRec.classList.remove('hidden');
-        flexRec.textContent = `Flex 基准净值 (${fmtDate(m.flexLatest.d)}): ${fmtUSD(m.flexLatest.tot)} · 实时行情变动 ${fmtUSD(m.navDelta, true)}`;
+        flexRec.textContent = `Flex 基准净值 (${fmtDate(flexRefDate)}): ${fmtUSD(m.flexLatest.tot)} · 实时行情变动 ${fmtUSD(m.navDelta, true)}`;
+      } else if (buildSrc && buildSrc !== 'Flex') {
+        dot.style.background = 'var(--port)';
+        statusTxt.innerHTML = `行情估值: <strong class="font-medium text-port">${buildSrc} · ${fmtDate(m.cutoffDate)}${buildTime}</strong>`;
+        livePill.classList.add('hidden');
+        flexRec.classList.add('hidden');
       } else {
         dot.style.background = 'var(--muted)';
-        statusTxt.innerHTML = `行情估值: <strong class="font-medium text-muted">Flex 收盘价（未接实时源）</strong>`;
+        statusTxt.innerHTML = `行情估值: <strong class="font-medium text-muted">Flex 收盘价 (${fmtDate(m.cutoffDate)})</strong>`;
         livePill.classList.add('hidden');
         flexRec.classList.add('hidden');
       }
@@ -1035,7 +1045,7 @@
         const tag = p.ac === 'OPT' ? `<span class="ml-1.5 rounded px-1 py-0.5 text-[10px] bg-surface-2 text-muted">OPT</span>` : '';
         const srcBadge = p.src === 'live'
           ? `<span class="text-[10px] text-port">实时</span>`
-          : (p.src === 'manual' ? `<span class="text-[10px]" style="color:var(--warn-text)">手动</span>` : `<span class="text-[10px] text-subtle">Flex</span>`);
+          : (p.src === 'manual' ? `<span class="text-[10px]" style="color:var(--warn-text)">手动</span>` : `<span class="text-[10px] text-subtle">${p.qSrc || 'Flex'}</span>`);
         const daySub = (p.src === 'live' && p.prevClose)
           ? `<span class="ml-1 text-[10px] ${p.effPx >= p.prevClose ? 'text-up' : 'text-down'}">${fmtPct((p.effPx/p.prevClose - 1)*100)}</span>`
           : '';

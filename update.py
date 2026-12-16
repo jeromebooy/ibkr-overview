@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """
 Daily IBKR Overview Updater
-- Parses kay-ledger.csv (or optionally fetches latest Flex CSV via IBKR Flex Web Service
-  when IBKR_FLEX_TOKEN and IBKR_FLEX_QUERY_ID are provided).
-- Fetches latest daily US market closing prices via yfinance (no API key required).
-- Recalculates NAV, daily change, TWR, and position valuations, and injects the updated
-  dataset into index.html from template.html.
+- Optionally fetches the latest Flex CSV via IBKR Flex Web Service v3 when
+  IBKR_FLEX_TOKEN and IBKR_FLEX_QUERY_ID are set in environment / GitHub Secrets.
+- Fetches latest US market prices/closes for STK holdings using:
+  1) Nasdaq official quote API (stocks & ETFs)
+  2) Yahoo Finance fast_info (last_price / regular_market_price)
+  3) Yahoo Finance daily history(period="5d") fallback
+- Recalculates NAV, daily change, TWR, and position valuations, and injects the
+  updated dataset into index.html from template.html.
 """
 
 import argparse
@@ -13,11 +16,13 @@ import csv
 import datetime
 import json
 import os
-import sys
+import re
 import time
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 from collections import defaultdict
+from zoneinfo import ZoneInfo
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -33,44 +38,89 @@ def num(v):
         return 0.0
 
 
+def parse_price_str(s):
+    if s is None:
+        return None
+    cleaned = re.sub(r"[^0-9.\-]", "", str(s))
+    try:
+        val = float(cleaned)
+        return val if val > 0 else None
+    except ValueError:
+        return None
+
+
+def parse_nasdaq_date(ts_str: str) -> str:
+    """Extract YYYYMMDD from Nasdaq lastTradeTimestamp like 'Dec 15, 2026' or 'Dec 15, 2026 4:00 PM ET'."""
+    if not ts_str:
+        return ""
+    m = re.search(r"([A-Za-z]{3}\s+\d{1,2},\s+\d{4})", ts_str)
+    if m:
+        try:
+            dt = datetime.datetime.strptime(m.group(1), "%b %d, %Y")
+            return dt.strftime("%Y%m%d")
+        except ValueError:
+            pass
+    return ""
+
+
 def maybe_fetch_ibkr_flex(csv_path: str) -> bool:
-    """Optionally download fresh Flex CSV using IBKR Flex Web Service v3."""
+    """Download fresh Flex CSV using IBKR Flex Web Service v3 if Secrets are configured."""
     token = os.environ.get("IBKR_FLEX_TOKEN", "").strip()
     query_id = os.environ.get("IBKR_FLEX_QUERY_ID", "").strip()
     if not token or not query_id:
+        print("IBKR_FLEX_TOKEN / IBKR_FLEX_QUERY_ID not set; using existing kay-ledger.csv.")
         return False
 
-    print("Fetching latest Flex statement from IBKR Flex Web Service...")
+    print(f"Fetching latest Flex statement from IBKR Flex Web Service (QueryID={query_id})...")
     send_url = (
         f"https://gdcdyn.interactivebrokers.com/Universal/servlet/"
         f"FlexStatementService.SendRequest?t={token}&q={query_id}&v=3"
     )
     req = urllib.request.Request(send_url, headers={"User-Agent": "IBKR-Overview/1.0"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        xml_data = resp.read()
-    root = ET.fromstring(xml_data)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            xml_data = resp.read()
+        root = ET.fromstring(xml_data)
+    except Exception as exc:
+        print(f"Warning: IBKR Flex SendRequest error ({exc}); keeping existing kay-ledger.csv.")
+        return False
+
     status = root.findtext("Status")
     if status != "Success":
+        err_code = root.findtext("ErrorCode") or ""
         err_msg = root.findtext("ErrorMessage") or "Unknown error"
-        print(f"Warning: IBKR Flex SendRequest failed ({err_msg}); keeping existing kay-ledger.csv.")
+        print(f"Warning: IBKR Flex SendRequest failed [{err_code}]: {err_msg}; keeping existing kay-ledger.csv.")
         return False
 
     ref_code = root.findtext("ReferenceCode")
     base_url = root.findtext("Url") or "https://gdcdyn.interactivebrokers.com/Universal/servlet/FlexStatementService.GetStatement"
     get_url = f"{base_url}?q={ref_code}&t={token}&v=3"
+    print(f"IBKR Flex ReferenceCode={ref_code}; polling statement...")
 
-    for attempt in range(5):
+    for attempt in range(6):
         time.sleep(3)
-        req2 = urllib.request.Request(get_url, headers={"User-Agent": "IBKR-Overview/1.0"})
-        with urllib.request.urlopen(req2, timeout=60) as resp2:
-            content = resp2.read().decode("utf-8-sig", errors="replace")
-        if content.lstrip().startswith("<"):
-            # Might still be generating
+        try:
+            req2 = urllib.request.Request(get_url, headers={"User-Agent": "IBKR-Overview/1.0"})
+            with urllib.request.urlopen(req2, timeout=60) as resp2:
+                content = resp2.read().decode("utf-8-sig", errors="replace")
+        except Exception as exc:
+            print(f"  Attempt {attempt + 1}: GetStatement error ({exc})")
             continue
+
+        if content.lstrip().startswith("<"):
+            try:
+                err_root = ET.fromstring(content)
+                code = err_root.findtext("ErrorCode") or ""
+                msg = err_root.findtext("ErrorMessage") or ""
+                print(f"  Attempt {attempt + 1}: Flex still generating / status [{code}] {msg}")
+            except ET.ParseError:
+                pass
+            continue
+
         if "ClientAccountID" in content:
             with open(csv_path, "w", encoding="utf-8") as f:
                 f.write(content)
-            print("Successfully updated kay-ledger.csv from IBKR Flex Web Service.")
+            print(f"Successfully updated kay-ledger.csv from IBKR Flex ({len(content):,} chars).")
             return True
 
     print("Warning: Timed out waiting for IBKR Flex statement; keeping existing kay-ledger.csv.")
@@ -211,9 +261,12 @@ def parse_ibkr_csv(csv_path: str) -> dict:
     ]
     realized_by_sym.sort(key=lambda x: x["realized"], reverse=True)
 
+    flex_date = nav_series[-1]["d"] if nav_series else ""
     return {
         "account": account,
-        "cutoffDate": nav_series[-1]["d"] if nav_series else "",
+        "flexDate": flex_date,
+        "cutoffDate": flex_date,
+        "quoteSource": "Flex",
         "navSeries": nav_series,
         "chgSeries": chg_series,
         "ledger": ledger,
@@ -222,47 +275,133 @@ def parse_ibkr_csv(csv_path: str) -> dict:
     }
 
 
-def fetch_yfinance_quotes(positions: list) -> dict:
-    """Fetch latest daily closing prices for STK positions via yfinance (no API key)."""
+def fetch_nasdaq_quote(sym: str):
+    """Query Nasdaq's official public quote API (stocks first, then etf)."""
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        "Accept": "application/json, text/plain, */*",
+        "Origin": "https://www.nasdaq.com",
+        "Referer": "https://www.nasdaq.com/",
+    }
+    for asset_class in ("stocks", "etf"):
+        url = f"https://api.nasdaq.com/api/quote/{sym}/info?assetclass={asset_class}"
+        req = urllib.request.Request(url, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+        except Exception:
+            continue
+
+        data = body.get("data") if isinstance(body, dict) else None
+        if not data:
+            continue
+        primary = data.get("primaryData") or {}
+        last_px = parse_price_str(primary.get("lastSalePrice"))
+        if not last_px:
+            continue
+
+        net_chg = parse_price_str(primary.get("netChange"))
+        # Preserve sign of netChange if negative
+        raw_chg = str(primary.get("netChange") or "")
+        if net_chg is not None and raw_chg.strip().startswith("-"):
+            net_chg = -net_chg
+        prev_px = round(last_px - net_chg, 4) if net_chg is not None else None
+        q_date = parse_nasdaq_date(primary.get("lastTradeTimestamp") or "")
+        if not q_date:
+            q_date = datetime.datetime.now(ZoneInfo("America/New_York")).strftime("%Y%m%d")
+
+        return {
+            "price": round(last_px, 4),
+            "prevClose": prev_px if prev_px and prev_px > 0 else None,
+            "quoteDate": q_date,
+            "source": "Nasdaq",
+        }
+    return None
+
+
+def fetch_yahoo_quote(sym: str):
+    """Fetch quote via yfinance fast_info first, falling back to 5d daily history."""
     try:
         import yfinance as yf
     except ImportError:
-        print("yfinance not installed; skipping live quote fetch.")
-        return {}
+        return None
 
+    ticker = yf.Ticker(sym)
+    ny_today = datetime.datetime.now(ZoneInfo("America/New_York")).strftime("%Y%m%d")
+
+    # 1) Prefer fast_info (real-time / latest market close without daily bar lag)
+    try:
+        fi = ticker.fast_info
+        last_px = fi.get("last_price") or fi.get("regular_market_price")
+        prev_px = fi.get("previous_close")
+        if last_px and float(last_px) > 0:
+            # Determine most recent trading date from 5d history if available, else NY date
+            q_date = ny_today
+            try:
+                hist = ticker.history(period="5d", auto_adjust=False)
+                if hist is not None and not hist.empty:
+                    closes = hist["Close"].dropna()
+                    if len(closes) > 0:
+                        hist_dt = closes.index[-1].strftime("%Y%m%d")
+                        hist_px = float(closes.iloc[-1])
+                        # If fast_info matches last history bar, use hist_dt; if fast_info differs, it's newer
+                        if abs(float(last_px) - hist_px) < 1e-4:
+                            q_date = hist_dt
+            except Exception:
+                pass
+            return {
+                "price": round(float(last_px), 4),
+                "prevClose": round(float(prev_px), 4) if prev_px and float(prev_px) > 0 else None,
+                "quoteDate": q_date,
+                "source": "yfinance-fast",
+            }
+    except Exception:
+        pass
+
+    # 2) Fallback: 5d daily history
+    try:
+        hist = ticker.history(period="5d", auto_adjust=False)
+        if hist is not None and not hist.empty:
+            closes = hist["Close"].dropna()
+            if len(closes) > 0:
+                last_px = float(closes.iloc[-1])
+                prev_px = float(closes.iloc[-2]) if len(closes) >= 2 else None
+                last_dt = closes.index[-1].strftime("%Y%m%d")
+                if last_px > 0:
+                    return {
+                        "price": round(last_px, 4),
+                        "prevClose": round(prev_px, 4) if prev_px and prev_px > 0 else None,
+                        "quoteDate": last_dt,
+                        "source": "yfinance-hist",
+                    }
+    except Exception:
+        pass
+
+    return None
+
+
+def fetch_market_quotes(positions: list) -> dict:
+    """Fetch latest quotes using Nasdaq API first, then Yahoo fast_info, then daily history."""
     stk_syms = sorted(set(p["sym"].strip() for p in positions if p.get("ac") == "STK" and p.get("sym")))
     if not stk_syms:
         return {}
 
-    print(f"Fetching daily closing prices via yfinance for: {', '.join(stk_syms)}")
+    print(f"Fetching latest market prices for: {', '.join(stk_syms)}")
     quotes = {}
     for sym in stk_syms:
-        try:
-            hist = yf.Ticker(sym).history(period="5d", auto_adjust=False)
-            if hist is None or hist.empty:
-                continue
-            closes = hist["Close"].dropna()
-            if len(closes) == 0:
-                continue
-            last_px = float(closes.iloc[-1])
-            prev_px = float(closes.iloc[-2]) if len(closes) >= 2 else None
-            last_dt = closes.index[-1].strftime("%Y%m%d")
-            if last_px > 0:
-                quotes[sym] = {
-                    "price": round(last_px, 4),
-                    "prevClose": round(prev_px, 4) if prev_px and prev_px > 0 else None,
-                    "quoteDate": last_dt,
-                    "source": "live",
-                }
-                print(f"  {sym}: ${last_px:.2f} (date={last_dt})")
-        except Exception as exc:
-            print(f"  {sym}: skipped ({exc})")
-
+        q = fetch_nasdaq_quote(sym)
+        if not q:
+            q = fetch_yahoo_quote(sym)
+        if q:
+            quotes[sym] = q
+            print(f"  {sym}: ${q['price']:.2f} (date={q['quoteDate']}, src={q['source']})")
+        else:
+            print(f"  {sym}: no quote available (keeping Flex valuation)")
     return quotes
 
 
 def apply_quotes_to_payload(payload: dict, quotes: dict) -> dict:
-    """Overlay latest market closing prices onto positions, NAV series, and Change in NAV."""
+    """Overlay latest market prices onto positions, NAV series, and Change in NAV."""
     if not quotes:
         return payload
 
@@ -278,6 +417,7 @@ def apply_quotes_to_payload(payload: dict, quotes: dict) -> dict:
     live_stk = 0.0
     live_opt = 0.0
     latest_q_date = flex_latest["d"]
+    sources_used = set()
 
     for p in positions:
         sym = p["sym"].strip()
@@ -291,6 +431,8 @@ def apply_quotes_to_payload(payload: dict, quotes: dict) -> dict:
             p["px"] = eff_px
             p["val"] = eff_val
             p["unrPnl"] = round(p["unrPnl"] + delta, 4)
+            p["qSrc"] = q["source"]
+            sources_used.add(q["source"])
             if q.get("quoteDate") and q["quoteDate"] > latest_q_date:
                 latest_q_date = q["quoteDate"]
         if p["ac"] == "OPT":
@@ -300,8 +442,6 @@ def apply_quotes_to_payload(payload: dict, quotes: dict) -> dict:
 
     live_pos_sum = sum(p["val"] for p in positions)
     nav_delta = round(live_pos_sum - flex_pos_sum, 4)
-    if abs(nav_delta) < 1e-6 and latest_q_date == flex_latest["d"]:
-        return payload
 
     new_nav = {
         "d": latest_q_date,
@@ -341,6 +481,7 @@ def apply_quotes_to_payload(payload: dict, quotes: dict) -> dict:
         })
 
     payload["cutoffDate"] = latest_q_date
+    payload["quoteSource"] = " + ".join(sorted(sources_used)) if sources_used else "Flex"
     payload["lastUpdatedUtc"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     return payload
 
@@ -354,12 +495,12 @@ def build_html(payload: dict, template_path: str, output_path: str) -> None:
     html = tpl.replace("__INITIAL_DATA_JSON__", data_json)
     with open(output_path, "w", encoding="utf-8") as f:
         f.write(html)
-    print(f"Built {output_path} ({len(html):,} chars), cutoffDate={payload.get('cutoffDate')}")
+    print(f"Built {output_path} ({len(html):,} chars), cutoffDate={payload.get('cutoffDate')}, quoteSource={payload.get('quoteSource')}")
 
 
 def main():
     parser = argparse.ArgumentParser(description="Update IBKR overview dashboard")
-    parser.add_argument("--offline", action="store_true", help="Skip Flex Web Service and yfinance calls")
+    parser.add_argument("--offline", action="store_true", help="Skip Flex Web Service and market quote calls")
     args = parser.parse_args()
 
     if not args.offline:
@@ -367,7 +508,7 @@ def main():
 
     payload = parse_ibkr_csv(CSV_PATH)
     if not args.offline:
-        quotes = fetch_yfinance_quotes(payload.get("positions", []))
+        quotes = fetch_market_quotes(payload.get("positions", []))
         payload = apply_quotes_to_payload(payload, quotes)
 
     build_html(payload, TEMPLATE_PATH, OUTPUT_PATH)
