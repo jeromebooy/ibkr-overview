@@ -2,7 +2,7 @@ name: Daily IBKR Portfolio Update
 
 on:
   schedule:
-    - cron: '30 21 * * 1-5'
+    - cron: '37 21 * * 1-5'
   workflow_dispatch:
 
 permissions:
