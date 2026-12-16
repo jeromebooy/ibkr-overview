@@ -551,14 +551,17 @@ def extract_regular_close_from_nasdaq_info(data: dict, now_ny: datetime.datetime
 
 
 def fetch_nasdaq_close(sym: str):
-    """Fetch official regular-session daily close from Nasdaq (/historical first, then /info)."""
+    """Fetch official regular-session daily close from Nasdaq (/historical first, falling back to /info if stale)."""
     headers = nasdaq_headers()
     now_ny = datetime.datetime.now(NY_TZ)
+    expected_dt = last_completed_us_trading_date(now_ny)
     from_dt = (now_ny.date() - datetime.timedelta(days=10)).strftime("%Y-%m-%d")
+    stale_fallback = None
 
     for asset_class in ("stocks", "etf"):
         # 1) Official historical daily close table (always regular-session close)
         hist_url = f"https://api.nasdaq.com/api/quote/{sym}/historical?assetclass={asset_class}&fromdate={from_dt}&limit=5"
+        hist_prev = None
         try:
             req = urllib.request.Request(hist_url, headers=headers)
             with urllib.request.urlopen(req, timeout=12) as resp:
@@ -568,18 +571,24 @@ def fetch_nasdaq_close(sym: str):
                 latest = rows[0]
                 close_px = parse_price_str(latest.get("close"))
                 q_date = parse_nasdaq_date(latest.get("date") or "")
-                prev_px = parse_price_str(rows[1].get("close")) if len(rows) >= 2 else None
+                hist_prev = parse_price_str(rows[1].get("close")) if len(rows) >= 2 else None
                 if close_px and q_date:
-                    return {
+                    cand = {
                         "price": round(close_px, 4),
-                        "prevClose": round(prev_px, 4) if prev_px else None,
+                        "prevClose": round(hist_prev, 4) if hist_prev else None,
                         "quoteDate": q_date,
                         "source": "Nasdaq-Close",
                     }
+                    if q_date >= expected_dt:
+                        return cand
+                    if not stale_fallback or q_date > stale_fallback["quoteDate"]:
+                        stale_fallback = cand
+                    # /historical hasn't published expected_dt yet; use latest /historical close as prevClose for /info
+                    hist_prev = close_px
         except Exception:
             pass
 
-        # 2) Fallback: /info with strict regular-close extraction
+        # 2) Fallback: /info with strict regular-close extraction (captures today's close before /historical updates)
         info_url = f"https://api.nasdaq.com/api/quote/{sym}/info?assetclass={asset_class}"
         try:
             req = urllib.request.Request(info_url, headers=headers)
@@ -587,11 +596,16 @@ def fetch_nasdaq_close(sym: str):
                 body = json.loads(resp.read().decode("utf-8"))
             res = extract_regular_close_from_nasdaq_info((body or {}).get("data"), now_ny)
             if res:
-                return res
+                if not res.get("prevClose") and hist_prev:
+                    res["prevClose"] = round(hist_prev, 4)
+                if res["quoteDate"] >= expected_dt:
+                    return res
+                if not stale_fallback or res["quoteDate"] > stale_fallback["quoteDate"]:
+                    stale_fallback = res
         except Exception:
             continue
 
-    return None
+    return stale_fallback
 
 
 def fetch_yahoo_close(sym: str):
@@ -665,10 +679,13 @@ def fetch_market_quotes(positions: list) -> dict:
 
     print(f"Fetching official regular-session closing prices for: {', '.join(stk_syms)}")
     quotes = {}
+    expected_dt = last_completed_us_trading_date()
     for sym in stk_syms:
         q = fetch_nasdaq_close(sym)
-        if not q:
-            q = fetch_yahoo_close(sym)
+        if not q or q.get("quoteDate", "") < expected_dt:
+            yq = fetch_yahoo_close(sym)
+            if yq and (not q or yq.get("quoteDate", "") > q.get("quoteDate", "")):
+                q = yq
         if q:
             quotes[sym] = q
             print(f"  {sym}: ${q['price']:.2f} (closeDate={q['quoteDate']}, src={q['source']})")
@@ -731,7 +748,12 @@ def fetch_closed_exit_quotes(closed_exits: list, max_items: int | None = None) -
     ok, missing = 0, []
     for item in targets:
         sym = item["sym"]
-        q = fetch_nasdaq_close(sym) or fetch_yahoo_close(sym)
+        expected_dt = last_completed_us_trading_date()
+        q = fetch_nasdaq_close(sym)
+        if not q or q.get("quoteDate", "") < expected_dt:
+            yq = fetch_yahoo_close(sym)
+            if yq and (not q or yq.get("quoteDate", "") > q.get("quoteDate", "")):
+                q = yq
         if q:
             item["curPx"] = q["price"]
             item["curDate"] = q["quoteDate"]
