@@ -21,7 +21,9 @@ import re
 import time
 import urllib.request
 import xml.etree.ElementTree as ET
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
+import io
+import shutil
 from zoneinfo import ZoneInfo
 
 
@@ -29,6 +31,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CSV_PATH = os.path.join(BASE_DIR, "kay-ledger.csv")
 TEMPLATE_PATH = os.path.join(BASE_DIR, "template.html")
 OUTPUT_PATH = os.path.join(BASE_DIR, "index.html")
+BACKUPS_DIR = os.path.join(BASE_DIR, "backups")
 NY_TZ = ZoneInfo("America/New_York")
 
 
@@ -78,6 +81,141 @@ def last_completed_us_trading_date(now_ny: datetime.datetime | None = None) -> s
     while d.weekday() >= 5:
         d -= datetime.timedelta(days=1)
     return d.strftime("%Y%m%d")
+
+
+
+
+def _parse_sections_from_reader(reader) -> OrderedDict:
+    sections = OrderedDict()
+    current_header = None
+    for row in reader:
+        if not row:
+            continue
+        if row[0] == "ClientAccountID":
+            current_header = tuple(row)
+            if current_header not in sections:
+                sections[current_header] = []
+        elif current_header is not None:
+            sections[current_header].append(row)
+    return sections
+
+
+def _row_dedup_key(hdr: tuple[str, ...], row: list[str]):
+    h_set = set(hdr)
+    d = dict(zip(hdr, row))
+    if "CashLong" in h_set and "Total" in h_set and "ReportDate" in h_set and d.get("ReportDate"):
+        return ("NAV", d["ReportDate"])
+    if "StartingValue" in h_set and "EndingValue" in h_set and "ToDate" in h_set and d.get("ToDate"):
+        return ("CHG", d.get("FromDate", ""), d["ToDate"])
+    if "TransactionMtmPnl" in h_set and "PriorOpenMtmPnl" in h_set:
+        return (
+            "MTM",
+            d.get("ReportDate", "") or d.get("ToDate", "") or d.get("FromDate", ""),
+            d.get("LevelOfDetail", ""),
+            d.get("AssetClass", ""),
+            d.get("Symbol", ""),
+            d.get("Conid", ""),
+        )
+    if "FifoPnlRealized" in h_set and "TradeDate" in h_set:
+        tid = d.get("TradeID", "") or d.get("TransactionID", "")
+        if tid:
+            return (
+                "TRD",
+                tid,
+                d.get("LevelOfDetail", ""),
+                d.get("TradeDate", ""),
+                d.get("Symbol", ""),
+                d.get("Quantity", ""),
+                d.get("TradePrice", ""),
+            )
+    if "ActivityCode" in h_set and "Balance" in h_set and "Amount" in h_set:
+        txid = d.get("TransactionID", "") or d.get("TradeID", "")
+        if txid:
+            return (
+                "LDG",
+                txid,
+                d.get("ReportDate", ""),
+                d.get("ActivityCode", ""),
+                d.get("Amount", ""),
+                d.get("Balance", ""),
+            )
+    return ("RAW", tuple(row))
+
+
+def _extract_flex_max_date(sections: OrderedDict) -> str:
+    max_dt = ""
+    for hdr, rows in sections.items():
+        for col in ("ReportDate", "ToDate", "TradeDate"):
+            if col in hdr:
+                idx = hdr.index(col)
+                for r in rows:
+                    if idx < len(r):
+                        val = re.sub(r"[^0-9]", "", r[idx])
+                        if len(val) == 8 and val > max_dt:
+                            max_dt = val
+    return max_dt or datetime.datetime.now(NY_TZ).strftime("%Y%m%d")
+
+
+def merge_ibkr_csv(existing_csv_path: str, new_content: str, out_csv_path: str) -> dict:
+    old_sections = OrderedDict()
+    if os.path.exists(existing_csv_path):
+        with open(existing_csv_path, "r", encoding="utf-8-sig", newline="") as f:
+            old_sections = _parse_sections_from_reader(csv.reader(f))
+
+    new_sections = _parse_sections_from_reader(csv.reader(io.StringIO(new_content)))
+
+    all_headers = list(old_sections.keys())
+    for hdr in new_sections:
+        if hdr not in old_sections:
+            all_headers.append(hdr)
+
+    merged = OrderedDict()
+    for hdr in all_headers:
+        old_rows = old_sections.get(hdr, [])
+        new_rows = new_sections.get(hdr, [])
+        h_set = set(hdr)
+
+        # Snapshot sections: use latest Flex snapshot if present
+        is_snapshot = (
+            ("AccountCapabilities" in h_set and "DateOpened" in h_set)
+            or ("MarkPrice" in h_set and "PositionValue" in h_set and "FifoPnlUnrealized" in h_set)
+        )
+        if is_snapshot and new_rows:
+            merged[hdr] = list(new_rows)
+            continue
+
+        # Time-series / Ledger / Trades / MTM sections: merge & deduplicate, new overrides old on key match
+        keyed = OrderedDict()
+        for r in old_rows:
+            k = _row_dedup_key(hdr, r)
+            keyed[k] = r
+        for r in new_rows:
+            k = _row_dedup_key(hdr, r)
+            keyed[k] = r
+
+        rows_out = list(keyed.values())
+        if "CashLong" in h_set and "Total" in h_set and "ReportDate" in h_set:
+            idx = hdr.index("ReportDate")
+            rows_out.sort(key=lambda r: r[idx] if idx < len(r) else "")
+        elif "StartingValue" in h_set and "EndingValue" in h_set and "ToDate" in h_set:
+            idx = hdr.index("ToDate")
+            rows_out.sort(key=lambda r: r[idx] if idx < len(r) else "")
+
+        merged[hdr] = rows_out
+
+    with open(out_csv_path, "w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f, quoting=csv.QUOTE_ALL, lineterminator="\n")
+        for hdr, rows in merged.items():
+            writer.writerow(list(hdr))
+            for r in rows:
+                writer.writerow(r)
+
+    return {
+        "old_sections": len(old_sections),
+        "new_sections": len(new_sections),
+        "merged_sections": len(merged),
+        "flex_date": _extract_flex_max_date(new_sections),
+    }
 
 
 def maybe_fetch_ibkr_flex(csv_path: str) -> bool:
@@ -135,9 +273,24 @@ def maybe_fetch_ibkr_flex(csv_path: str) -> bool:
             continue
 
         if "ClientAccountID" in content:
-            with open(csv_path, "w", encoding="utf-8") as f:
-                f.write(content)
-            print(f"Successfully updated kay-ledger.csv from IBKR Flex ({len(content):,} chars).")
+            os.makedirs(BACKUPS_DIR, exist_ok=True)
+            baseline_bak = os.path.join(BACKUPS_DIR, "kay-ledger-baseline.csv")
+            if os.path.exists(csv_path) and not os.path.exists(baseline_bak):
+                shutil.copy2(csv_path, baseline_bak)
+                print(f"Saved baseline ledger backup to {baseline_bak}.")
+
+            new_secs = _parse_sections_from_reader(csv.reader(io.StringIO(content)))
+            flex_dt = _extract_flex_max_date(new_secs)
+            flex_bak = os.path.join(BACKUPS_DIR, f"flex-{flex_dt}.csv")
+            with open(flex_bak, "w", encoding="utf-8") as bf:
+                bf.write(content)
+            print(f"Archived raw IBKR Flex CSV to {flex_bak} ({len(content):,} chars).")
+
+            stats = merge_ibkr_csv(csv_path, content, csv_path)
+            print(
+                f"Merged IBKR Flex ({flex_dt}) into kay-ledger.csv cleanly "
+                f"({stats['merged_sections']} sections; historical records preserved)."
+            )
             return True
 
     print("Warning: Timed out waiting for IBKR Flex statement; keeping existing kay-ledger.csv.")

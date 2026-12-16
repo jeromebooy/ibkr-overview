@@ -1027,8 +1027,10 @@
       }
 
       const netDeposits = ledger.length ? (depSum + withSum) : chgDepWdr;
-      const totalPnl = latestNav.tot - netDeposits;
-      const simpleReturnPct = netDeposits > 0 ? (totalPnl / netDeposits) * 100 : 0;
+      const initialStart = effChgSeries.length ? (effChgSeries[0].start || 0) : 0;
+      const totalCapitalBasis = initialStart + netDeposits;
+      const totalPnl = latestNav.tot - totalCapitalBasis;
+      const simpleReturnPct = totalCapitalBasis > 0 ? (totalPnl / totalCapitalBasis) * 100 : 0;
       const twrPct = effChgSeries.length ? (cumFactor - 1) * 100 : 0;
       const currDD = effChgSeries.length ? (cumFactor / peak - 1) * 100 : 0;
 
