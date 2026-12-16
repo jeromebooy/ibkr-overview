@@ -162,6 +162,8 @@ def parse_ibkr_csv(csv_path: str) -> dict:
     ledger = []
     pos_rows = []
     realized_map = {}
+    mtm_by_asset = {"STK": 0.0, "OPT": 0.0, "CASH": 0.0}
+    stk_sells = defaultdict(lambda: {"qty": 0.0, "proceeds": 0.0, "realized": 0.0, "lastExit": ""})
 
     for hdr, rows in sections.items():
         h_set = set(hdr)
@@ -235,6 +237,14 @@ def parse_ibkr_csv(csv_path: str) -> dict:
         elif "MarkPrice" in h_set and "PositionValue" in h_set and "FifoPnlUnrealized" in h_set:
             for r in rows:
                 pos_rows.append(dict(zip(hdr, r)))
+        elif "TransactionMtmPnl" in h_set and "PriorOpenMtmPnl" in h_set:
+            for r in rows:
+                d = dict(zip(hdr, r))
+                if d.get("LevelOfDetail") and d.get("LevelOfDetail") != "SUMMARY":
+                    continue
+                ac = d.get("AssetClass", "")
+                if ac in mtm_by_asset:
+                    mtm_by_asset[ac] += float(d.get("TransactionMtmPnl") or 0) + float(d.get("PriorOpenMtmPnl") or 0)
         elif "FifoPnlRealized" in h_set and "TradeDate" in h_set:
             for r in rows:
                 d = dict(zip(hdr, r))
@@ -243,14 +253,31 @@ def parse_ibkr_csv(csv_path: str) -> dict:
                 ac = d.get("AssetClass", "")
                 if ac == "CASH":
                     continue
-                sym = d.get("UnderlyingSymbol") or d.get("Symbol") or ""
+                raw_sym = (d.get("UnderlyingSymbol") or d.get("Symbol") or "").strip()
+                sym = raw_sym.split()[0] if raw_sym else ""
                 if not sym:
                     continue
-                key = (sym, ac)
-                if key not in realized_map:
-                    realized_map[key] = {"sym": sym, "ac": ac, "realized": 0.0, "trades": 0}
-                realized_map[key]["realized"] += float(d.get("FifoPnlRealized") or 0)
-                realized_map[key]["trades"] += 1
+                if sym not in realized_map:
+                    realized_map[sym] = {"sym": sym, "stkRealized": 0.0, "optRealized": 0.0, "realized": 0.0, "trades": 0}
+                pnl_val = float(d.get("FifoPnlRealized") or 0)
+                realized_map[sym]["realized"] += pnl_val
+                if ac == "OPT":
+                    realized_map[sym]["optRealized"] += pnl_val
+                else:
+                    realized_map[sym]["stkRealized"] += pnl_val
+                realized_map[sym]["trades"] += 1
+
+                if ac == "STK" and d.get("Buy/Sell") == "SELL":
+                    q = abs(float(d.get("Quantity") or 0))
+                    px = float(d.get("TradePrice") or 0)
+                    if q > 0 and px > 0:
+                        s_rec = stk_sells[sym]
+                        s_rec["qty"] += q
+                        s_rec["proceeds"] += q * px
+                        s_rec["realized"] += pnl_val
+                        td = d.get("TradeDate") or ""
+                        if td > s_rec["lastExit"]:
+                            s_rec["lastExit"] = td
 
     nav_series = [nav_map[k] for k in sorted(nav_map.keys())]
     chg_series = [chg_map[k] for k in sorted(chg_map.keys())]
@@ -272,11 +299,33 @@ def parse_ibkr_csv(csv_path: str) -> dict:
                 })
 
     realized_by_sym = [
-        {"sym": v["sym"], "ac": v["ac"], "realized": round(v["realized"], 2), "trades": v["trades"]}
+        {
+            "sym": v["sym"],
+            "stkRealized": round(v["stkRealized"], 2),
+            "optRealized": round(v["optRealized"], 2),
+            "realized": round(v["realized"], 2),
+            "trades": v["trades"],
+        }
         for v in realized_map.values()
         if abs(v["realized"]) >= 0.01
     ]
     realized_by_sym.sort(key=lambda x: x["realized"], reverse=True)
+
+    open_stk_syms = {p["sym"].strip() for p in positions if p.get("ac") == "STK" and abs(p.get("qty", 0)) > 1e-6}
+    closed_exits = []
+    for sym, info in stk_sells.items():
+        if sym in open_stk_syms or info["qty"] <= 0:
+            continue
+        closed_exits.append({
+            "sym": sym,
+            "lastExit": info["lastExit"],
+            "soldQty": round(info["qty"], 4),
+            "avgExitPx": round(info["proceeds"] / info["qty"], 4),
+            "realized": round(info["realized"], 2),
+            "curPx": None,
+            "curDate": "",
+        })
+    closed_exits.sort(key=lambda x: x["lastExit"], reverse=True)
 
     flex_date = nav_series[-1]["d"] if nav_series else ""
     return {
@@ -286,9 +335,12 @@ def parse_ibkr_csv(csv_path: str) -> dict:
         "quoteSource": "Flex",
         "navSeries": nav_series,
         "chgSeries": chg_series,
+        "mtmByAsset": {k: round(v, 2) for k, v in mtm_by_asset.items()},
         "ledger": ledger,
         "positions": positions,
         "realizedBySym": realized_by_sym,
+        "closedExits": closed_exits,
+        "sp500Series": [],
     }
 
 
@@ -472,6 +524,65 @@ def fetch_market_quotes(positions: list) -> dict:
     return quotes
 
 
+def fetch_sp500_history(start_ymd: str, end_ymd: str) -> list:
+    """Fetch S&P 500 (^GSPC via Yahoo, SPY fallback via Nasdaq) regular closes over [start_ymd, end_ymd]."""
+    if not start_ymd or not end_ymd:
+        return []
+    start_dt = f"{start_ymd[:4]}-{start_ymd[4:6]}-{start_ymd[6:8]}"
+    end_dt_obj = datetime.datetime.strptime(end_ymd, "%Y%m%d").date() + datetime.timedelta(days=2)
+    end_dt = end_dt_obj.strftime("%Y-%m-%d")
+
+    try:
+        import yfinance as yf
+        hist = yf.Ticker("^GSPC").history(start=start_dt, end=end_dt, auto_adjust=False)
+        if hist is not None and not hist.empty:
+            closes = hist["Close"].dropna()
+            now_ny = datetime.datetime.now(NY_TZ)
+            today_ny = now_ny.strftime("%Y%m%d")
+            if now_ny.weekday() < 5 and now_ny.hour < 16:
+                closes = closes[closes.index.strftime("%Y%m%d") < today_ny]
+            out = [{"d": idx.strftime("%Y%m%d"), "c": round(float(val), 2)} for idx, val in closes.items() if float(val) > 0]
+            if out:
+                print(f"Fetched S&P 500 (^GSPC) history: {len(out)} days ({out[0]['d']}..{out[-1]['d']})")
+                return out
+    except Exception as exc:
+        print(f"Warning: S&P 500 (^GSPC) fetch failed ({exc})")
+
+    # Fallback: SPY via Nasdaq historical
+    try:
+        url = f"https://api.nasdaq.com/api/quote/SPY/historical?assetclass=etf&fromdate={start_dt}&limit=400"
+        req = urllib.request.Request(url, headers=nasdaq_headers())
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+        rows = (((body or {}).get("data") or {}).get("tradesTable") or {}).get("rows") or []
+        out = []
+        for r in reversed(rows):
+            d_str = parse_nasdaq_date(r.get("date") or "")
+            c_px = parse_price_str(r.get("close"))
+            if d_str and c_px:
+                out.append({"d": d_str, "c": round(c_px, 2)})
+        if out:
+            print(f"Fetched SPY (Nasdaq fallback) history: {len(out)} days")
+            return out
+    except Exception:
+        pass
+    return []
+
+
+def fetch_closed_exit_quotes(closed_exits: list, max_items: int = 20) -> None:
+    """Populate latest regular closing prices for recently closed stock positions."""
+    targets = closed_exits[:max_items]
+    if not targets:
+        return
+    print(f"Fetching latest regular closes for {len(targets)} closed symbols...")
+    for item in targets:
+        sym = item["sym"]
+        q = fetch_nasdaq_close(sym) or fetch_yahoo_close(sym)
+        if q:
+            item["curPx"] = q["price"]
+            item["curDate"] = q["quoteDate"]
+
+
 def apply_quotes_to_payload(payload: dict, quotes: dict) -> dict:
     """Overlay latest regular closing prices onto positions, NAV series, and Change in NAV."""
     if not quotes:
@@ -501,6 +612,7 @@ def apply_quotes_to_payload(payload: dict, quotes: dict) -> dict:
             eff_val = round(p["qty"] * eff_px * mult, 4)
             delta = eff_val - p["val"]
             p["px"] = eff_px
+            p["prevPx"] = q.get("prevClose")
             p["val"] = eff_val
             p["unrPnl"] = round(p["unrPnl"] + delta, 4)
             p["qSrc"] = q["source"]
@@ -552,6 +664,8 @@ def apply_quotes_to_payload(payload: dict, quotes: dict) -> dict:
             "twr": day_twr,
         })
 
+    if "mtmByAsset" in payload:
+        payload["mtmByAsset"]["STK"] = round(payload["mtmByAsset"].get("STK", 0.0) + nav_delta, 2)
     payload["cutoffDate"] = latest_q_date
     payload["quoteSource"] = " + ".join(sorted(sources_used)) if sources_used else "Flex"
     payload["lastUpdatedUtc"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
@@ -582,6 +696,10 @@ def main():
     if not args.offline:
         quotes = fetch_market_quotes(payload.get("positions", []))
         payload = apply_quotes_to_payload(payload, quotes)
+        fetch_closed_exit_quotes(payload.get("closedExits", []))
+        nav_s = payload.get("navSeries", [])
+        if nav_s:
+            payload["sp500Series"] = fetch_sp500_history(nav_s[0]["d"], payload.get("cutoffDate") or nav_s[-1]["d"])
 
     build_html(payload, TEMPLATE_PATH, OUTPUT_PATH)
 
