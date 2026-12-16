@@ -722,18 +722,23 @@ def fetch_sp500_history(start_ymd: str, end_ymd: str) -> list:
     return []
 
 
-def fetch_closed_exit_quotes(closed_exits: list, max_items: int = 20) -> None:
-    """Populate latest regular closing prices for recently closed stock positions."""
-    targets = closed_exits[:max_items]
+def fetch_closed_exit_quotes(closed_exits: list, max_items: int | None = None) -> None:
+    """Populate latest regular closing prices for all closed stock positions."""
+    targets = closed_exits[:max_items] if max_items else closed_exits
     if not targets:
         return
     print(f"Fetching latest regular closes for {len(targets)} closed symbols...")
+    ok, missing = 0, []
     for item in targets:
         sym = item["sym"]
         q = fetch_nasdaq_close(sym) or fetch_yahoo_close(sym)
         if q:
             item["curPx"] = q["price"]
             item["curDate"] = q["quoteDate"]
+            ok += 1
+        else:
+            missing.append(sym)
+    print(f"Closed symbols quotes: {ok}/{len(targets)} fetched" + (f"; unavailable: {', '.join(missing)}" if missing else ""))
 
 
 def apply_quotes_to_payload(payload: dict, quotes: dict) -> dict:
