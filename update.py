@@ -3,10 +3,11 @@
 Daily IBKR Overview Updater
 - Optionally fetches the latest Flex CSV via IBKR Flex Web Service v3 when
   IBKR_FLEX_TOKEN and IBKR_FLEX_QUERY_ID are set in environment / GitHub Secrets.
-- Fetches latest US market prices/closes for STK holdings using:
-  1) Nasdaq official quote API (stocks & ETFs)
-  2) Yahoo Finance fast_info (last_price / regular_market_price)
-  3) Yahoo Finance daily history(period="5d") fallback
+- Fetches official regular-session closing prices (never pre-market or after-hours)
+  for STK holdings using:
+  1) Nasdaq official historical daily close API (/historical)
+  2) Nasdaq quote /info (using secondaryData during Pre-Market / After-Hours)
+  3) Yahoo Finance daily history(period="5d") + fast_info.previous_close guard
 - Recalculates NAV, daily change, TWR, and position valuations, and injects the
   updated dataset into index.html from template.html.
 """
@@ -18,7 +19,6 @@ import json
 import os
 import re
 import time
-import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 from collections import defaultdict
@@ -29,6 +29,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CSV_PATH = os.path.join(BASE_DIR, "kay-ledger.csv")
 TEMPLATE_PATH = os.path.join(BASE_DIR, "template.html")
 OUTPUT_PATH = os.path.join(BASE_DIR, "index.html")
+NY_TZ = ZoneInfo("America/New_York")
 
 
 def num(v):
@@ -50,17 +51,33 @@ def parse_price_str(s):
 
 
 def parse_nasdaq_date(ts_str: str) -> str:
-    """Extract YYYYMMDD from Nasdaq lastTradeTimestamp like 'Dec 15, 2026' or 'Dec 15, 2026 4:00 PM ET'."""
+    """Extract YYYYMMDD from 'Dec 15, 2026 ...' or '12/15/2026'."""
     if not ts_str:
         return ""
-    m = re.search(r"([A-Za-z]{3}\s+\d{1,2},\s+\d{4})", ts_str)
-    if m:
+    m_slash = re.search(r"(\d{2}/\d{2}/\d{4})", ts_str)
+    if m_slash:
         try:
-            dt = datetime.datetime.strptime(m.group(1), "%b %d, %Y")
-            return dt.strftime("%Y%m%d")
+            return datetime.datetime.strptime(m_slash.group(1), "%m/%d/%Y").strftime("%Y%m%d")
+        except ValueError:
+            pass
+    m_mon = re.search(r"([A-Za-z]{3}\s+\d{1,2},\s+\d{4})", ts_str)
+    if m_mon:
+        try:
+            return datetime.datetime.strptime(m_mon.group(1), "%b %d, %Y").strftime("%Y%m%d")
         except ValueError:
             pass
     return ""
+
+
+def last_completed_us_trading_date(now_ny: datetime.datetime | None = None) -> str:
+    """Return the most recent weekday <= today (or < today if before 16:00 ET)."""
+    now_ny = now_ny or datetime.datetime.now(NY_TZ)
+    d = now_ny.date()
+    if now_ny.weekday() < 5 and now_ny.hour < 16:
+        d -= datetime.timedelta(days=1)
+    while d.weekday() >= 5:
+        d -= datetime.timedelta(days=1)
+    return d.strftime("%Y%m%d")
 
 
 def maybe_fetch_ibkr_flex(csv_path: str) -> bool:
@@ -275,133 +292,188 @@ def parse_ibkr_csv(csv_path: str) -> dict:
     }
 
 
-def fetch_nasdaq_quote(sym: str):
-    """Query Nasdaq's official public quote API (stocks first, then etf)."""
-    headers = {
+def nasdaq_headers():
+    return {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
         "Accept": "application/json, text/plain, */*",
         "Origin": "https://www.nasdaq.com",
         "Referer": "https://www.nasdaq.com/",
     }
+
+
+def extract_regular_close_from_nasdaq_info(data: dict, now_ny: datetime.datetime | None = None):
+    """
+    Strictly extract the official regular-session closing price from Nasdaq /info payload.
+    Never returns Pre-Market or After-Hours prices.
+    """
+    if not isinstance(data, dict):
+        return None
+    market_status = (data.get("marketStatus") or "").strip().lower()
+    primary = data.get("primaryData") or {}
+    secondary = data.get("secondaryData") or {}
+
+    is_extended = any(k in market_status for k in ("pre-market", "pre market", "after-hours", "after hours", "extended"))
+    is_open = "open" in market_status
+
+    # During extended hours, secondaryData holds the official regular-session close
+    if is_extended:
+        sec_px = parse_price_str(secondary.get("lastSalePrice"))
+        if sec_px:
+            q_date = parse_nasdaq_date(secondary.get("lastTradeTimestamp") or "")
+            if not q_date or ("pre" in market_status and q_date == (now_ny or datetime.datetime.now(NY_TZ)).strftime("%Y%m%d")):
+                q_date = last_completed_us_trading_date(now_ny)
+            return {"price": round(sec_px, 4), "prevClose": None, "quoteDate": q_date, "source": "Nasdaq-Close"}
+        return None
+
+    # During regular market open, primaryData is intraday live (not a completed close)
+    if is_open:
+        return None
+
+    # Market is Closed: primaryData is regular-session close (unless timestamp says After-Hours)
+    prim_ts = (primary.get("lastTradeTimestamp") or "").lower()
+    if "after" in prim_ts or "pre" in prim_ts:
+        sec_px = parse_price_str(secondary.get("lastSalePrice"))
+        if sec_px:
+            q_date = parse_nasdaq_date(secondary.get("lastTradeTimestamp") or "") or last_completed_us_trading_date(now_ny)
+            return {"price": round(sec_px, 4), "prevClose": None, "quoteDate": q_date, "source": "Nasdaq-Close"}
+        return None
+
+    last_px = parse_price_str(primary.get("lastSalePrice"))
+    if not last_px:
+        return None
+    q_date = parse_nasdaq_date(primary.get("lastTradeTimestamp") or "") or last_completed_us_trading_date(now_ny)
+    return {"price": round(last_px, 4), "prevClose": None, "quoteDate": q_date, "source": "Nasdaq-Close"}
+
+
+def fetch_nasdaq_close(sym: str):
+    """Fetch official regular-session daily close from Nasdaq (/historical first, then /info)."""
+    headers = nasdaq_headers()
+    now_ny = datetime.datetime.now(NY_TZ)
+    from_dt = (now_ny.date() - datetime.timedelta(days=10)).strftime("%Y-%m-%d")
+
     for asset_class in ("stocks", "etf"):
-        url = f"https://api.nasdaq.com/api/quote/{sym}/info?assetclass={asset_class}"
-        req = urllib.request.Request(url, headers=headers)
+        # 1) Official historical daily close table (always regular-session close)
+        hist_url = f"https://api.nasdaq.com/api/quote/{sym}/historical?assetclass={asset_class}&fromdate={from_dt}&limit=5"
         try:
+            req = urllib.request.Request(hist_url, headers=headers)
             with urllib.request.urlopen(req, timeout=12) as resp:
                 body = json.loads(resp.read().decode("utf-8"))
+            rows = (((body or {}).get("data") or {}).get("tradesTable") or {}).get("rows") or []
+            if rows:
+                latest = rows[0]
+                close_px = parse_price_str(latest.get("close"))
+                q_date = parse_nasdaq_date(latest.get("date") or "")
+                prev_px = parse_price_str(rows[1].get("close")) if len(rows) >= 2 else None
+                if close_px and q_date:
+                    return {
+                        "price": round(close_px, 4),
+                        "prevClose": round(prev_px, 4) if prev_px else None,
+                        "quoteDate": q_date,
+                        "source": "Nasdaq-Close",
+                    }
+        except Exception:
+            pass
+
+        # 2) Fallback: /info with strict regular-close extraction
+        info_url = f"https://api.nasdaq.com/api/quote/{sym}/info?assetclass={asset_class}"
+        try:
+            req = urllib.request.Request(info_url, headers=headers)
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+            res = extract_regular_close_from_nasdaq_info((body or {}).get("data"), now_ny)
+            if res:
+                return res
         except Exception:
             continue
 
-        data = body.get("data") if isinstance(body, dict) else None
-        if not data:
-            continue
-        primary = data.get("primaryData") or {}
-        last_px = parse_price_str(primary.get("lastSalePrice"))
-        if not last_px:
-            continue
-
-        net_chg = parse_price_str(primary.get("netChange"))
-        # Preserve sign of netChange if negative
-        raw_chg = str(primary.get("netChange") or "")
-        if net_chg is not None and raw_chg.strip().startswith("-"):
-            net_chg = -net_chg
-        prev_px = round(last_px - net_chg, 4) if net_chg is not None else None
-        q_date = parse_nasdaq_date(primary.get("lastTradeTimestamp") or "")
-        if not q_date:
-            q_date = datetime.datetime.now(ZoneInfo("America/New_York")).strftime("%Y%m%d")
-
-        return {
-            "price": round(last_px, 4),
-            "prevClose": prev_px if prev_px and prev_px > 0 else None,
-            "quoteDate": q_date,
-            "source": "Nasdaq",
-        }
     return None
 
 
-def fetch_yahoo_quote(sym: str):
-    """Fetch quote via yfinance fast_info first, falling back to 5d daily history."""
+def fetch_yahoo_close(sym: str):
+    """Fetch official completed regular-session close via yfinance history + previous_close guard."""
     try:
         import yfinance as yf
     except ImportError:
         return None
 
     ticker = yf.Ticker(sym)
-    ny_today = datetime.datetime.now(ZoneInfo("America/New_York")).strftime("%Y%m%d")
+    now_ny = datetime.datetime.now(NY_TZ)
+    expected_close_dt = last_completed_us_trading_date(now_ny)
 
-    # 1) Prefer fast_info (real-time / latest market close without daily bar lag)
-    try:
-        fi = ticker.fast_info
-        last_px = fi.get("last_price") or fi.get("regular_market_price")
-        prev_px = fi.get("previous_close")
-        if last_px and float(last_px) > 0:
-            # Determine most recent trading date from 5d history if available, else NY date
-            q_date = ny_today
-            try:
-                hist = ticker.history(period="5d", auto_adjust=False)
-                if hist is not None and not hist.empty:
-                    closes = hist["Close"].dropna()
-                    if len(closes) > 0:
-                        hist_dt = closes.index[-1].strftime("%Y%m%d")
-                        hist_px = float(closes.iloc[-1])
-                        # If fast_info matches last history bar, use hist_dt; if fast_info differs, it's newer
-                        if abs(float(last_px) - hist_px) < 1e-4:
-                            q_date = hist_dt
-            except Exception:
-                pass
-            return {
-                "price": round(float(last_px), 4),
-                "prevClose": round(float(prev_px), 4) if prev_px and float(prev_px) > 0 else None,
-                "quoteDate": q_date,
-                "source": "yfinance-fast",
-            }
-    except Exception:
-        pass
-
-    # 2) Fallback: 5d daily history
+    hist_px, hist_prev, hist_dt = None, None, ""
     try:
         hist = ticker.history(period="5d", auto_adjust=False)
         if hist is not None and not hist.empty:
             closes = hist["Close"].dropna()
+            # Filter out today's incomplete intraday bar if market hasn't closed yet
+            today_ny = now_ny.strftime("%Y%m%d")
+            if now_ny.weekday() < 5 and now_ny.hour < 16:
+                closes = closes[closes.index.strftime("%Y%m%d") < today_ny]
             if len(closes) > 0:
-                last_px = float(closes.iloc[-1])
-                prev_px = float(closes.iloc[-2]) if len(closes) >= 2 else None
-                last_dt = closes.index[-1].strftime("%Y%m%d")
-                if last_px > 0:
-                    return {
-                        "price": round(last_px, 4),
-                        "prevClose": round(prev_px, 4) if prev_px and prev_px > 0 else None,
-                        "quoteDate": last_dt,
-                        "source": "yfinance-hist",
-                    }
+                hist_px = float(closes.iloc[-1])
+                hist_prev = float(closes.iloc[-2]) if len(closes) >= 2 else None
+                hist_dt = closes.index[-1].strftime("%Y%m%d")
     except Exception:
         pass
 
+    # If history already has the latest completed trading day, use it directly
+    if hist_px and hist_px > 0 and hist_dt >= expected_close_dt:
+        return {
+            "price": round(hist_px, 4),
+            "prevClose": round(hist_prev, 4) if hist_prev and hist_prev > 0 else None,
+            "quoteDate": hist_dt,
+            "source": "yfinance-Close",
+        }
+
+    # Otherwise check fast_info: before 16:00 ET (or weekends), previous_close is the last completed regular close
+    try:
+        fi = ticker.fast_info
+        if now_ny.weekday() < 5 and now_ny.hour < 16:
+            px = fi.get("previous_close")
+        else:
+            px = fi.get("regular_market_price") or fi.get("previous_close")
+        if px and float(px) > 0:
+            return {
+                "price": round(float(px), 4),
+                "prevClose": round(hist_px, 4) if hist_px and hist_px > 0 else None,
+                "quoteDate": expected_close_dt,
+                "source": "yfinance-Close",
+            }
+    except Exception:
+        pass
+
+    if hist_px and hist_px > 0:
+        return {
+            "price": round(hist_px, 4),
+            "prevClose": round(hist_prev, 4) if hist_prev and hist_prev > 0 else None,
+            "quoteDate": hist_dt,
+            "source": "yfinance-Close",
+        }
     return None
 
 
 def fetch_market_quotes(positions: list) -> dict:
-    """Fetch latest quotes using Nasdaq API first, then Yahoo fast_info, then daily history."""
+    """Fetch official regular-session closing prices (Nasdaq first, Yahoo fallback)."""
     stk_syms = sorted(set(p["sym"].strip() for p in positions if p.get("ac") == "STK" and p.get("sym")))
     if not stk_syms:
         return {}
 
-    print(f"Fetching latest market prices for: {', '.join(stk_syms)}")
+    print(f"Fetching official regular-session closing prices for: {', '.join(stk_syms)}")
     quotes = {}
     for sym in stk_syms:
-        q = fetch_nasdaq_quote(sym)
+        q = fetch_nasdaq_close(sym)
         if not q:
-            q = fetch_yahoo_quote(sym)
+            q = fetch_yahoo_close(sym)
         if q:
             quotes[sym] = q
-            print(f"  {sym}: ${q['price']:.2f} (date={q['quoteDate']}, src={q['source']})")
+            print(f"  {sym}: ${q['price']:.2f} (closeDate={q['quoteDate']}, src={q['source']})")
         else:
-            print(f"  {sym}: no quote available (keeping Flex valuation)")
+            print(f"  {sym}: no regular close available (keeping Flex valuation)")
     return quotes
 
 
 def apply_quotes_to_payload(payload: dict, quotes: dict) -> dict:
-    """Overlay latest market prices onto positions, NAV series, and Change in NAV."""
+    """Overlay latest regular closing prices onto positions, NAV series, and Change in NAV."""
     if not quotes:
         return payload
 
