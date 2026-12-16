@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Daily IBKR Overview Updater
+Daily IBKR Overview updater
 - Optionally fetches the latest Flex CSV via IBKR Flex Web Service v3 when
   IBKR_FLEX_TOKEN and IBKR_FLEX_QUERY_ID are set in environment / GitHub Secrets.
 - Fetches official regular-session closing prices (never pre-market or after-hours)
