@@ -229,8 +229,8 @@ def maybe_fetch_ibkr_flex(csv_path: str) -> bool:
 
     print(f"Fetching latest Flex statement from IBKR Flex Web Service (QueryID={query_id})...")
     send_url = (
-        f"https://gdcdyn.interactivebrokers.com/Universal/servlet/"
-        f"FlexStatementService.SendRequest?t={token}&q={query_id}&v=3"
+        f"https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService/"
+        f"SendRequest?t={token}&q={query_id}&v=3"
     )
     req = urllib.request.Request(send_url, headers={"User-Agent": "IBKR-Overview/1.0"})
     try:
@@ -249,7 +249,7 @@ def maybe_fetch_ibkr_flex(csv_path: str) -> bool:
         return False
 
     ref_code = root.findtext("ReferenceCode")
-    base_url = root.findtext("Url") or "https://gdcdyn.interactivebrokers.com/Universal/servlet/FlexStatementService.GetStatement"
+    base_url = "https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService/GetStatement"
     get_url = f"{base_url}?q={ref_code}&t={token}&v=3"
     print(f"IBKR Flex ReferenceCode={ref_code}; polling statement...")
 
