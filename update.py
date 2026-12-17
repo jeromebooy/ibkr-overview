@@ -86,29 +86,61 @@ def last_completed_us_trading_date(now_ny: datetime.datetime | None = None) -> s
 
 
 
+def _semantic_section_key(hdr: tuple[str, ...]):
+    """Map IBKR Flex CSV headers to a stable semantic section name regardless of optional columns."""
+    h_set = set(hdr)
+    if "AccountCapabilities" in h_set and "DateOpened" in h_set:
+        return ("SEC", "AccountInformation")
+    if "CashLong" in h_set and "Total" in h_set and "ReportDate" in h_set:
+        return ("SEC", "EquitySummaryInBase")
+    if "StartingValue" in h_set and "EndingValue" in h_set and "ToDate" in h_set:
+        return ("SEC", "ChangeInNAV")
+    if "ActivityCode" in h_set and "Balance" in h_set and "Amount" in h_set:
+        return ("SEC", "StatementOfFunds")
+    if "MarkPrice" in h_set and "PositionValue" in h_set and "FifoPnlUnrealized" in h_set:
+        return ("SEC", "OpenPositions")
+    if "TransactionMtmPnl" in h_set and "PriorOpenMtmPnl" in h_set:
+        return ("SEC", "MTMPerformanceSummaryInBase")
+    if "FifoPnlRealized" in h_set and "TradeDate" in h_set:
+        if "ExecutionID" in h_set or "IBOrderID" in h_set or "TradeID" in h_set:
+            return ("SEC", "Trades")
+    return ("HDR", hdr)
+
+
 def _parse_sections_from_reader(reader) -> OrderedDict:
+    """Parse IBKR multi-section CSV into OrderedDict keyed by semantic section name.
+    Each value is {'header': tuple[str, ...], 'rows': list[dict[str, str]]}.
+    """
     sections = OrderedDict()
-    current_header = None
+    current_key = None
+    current_hdr = None
     for row in reader:
         if not row:
             continue
         if row[0] == "ClientAccountID":
-            current_header = tuple(row)
-            if current_header not in sections:
-                sections[current_header] = []
-        elif current_header is not None:
-            sections[current_header].append(row)
+            current_hdr = tuple(row)
+            current_key = _semantic_section_key(current_hdr)
+            if current_key not in sections:
+                sections[current_key] = {"header": list(current_hdr), "rows": []}
+            else:
+                # Merge any newly seen column names into the section header
+                existing_cols = set(sections[current_key]["header"])
+                for col in current_hdr:
+                    if col not in existing_cols:
+                        sections[current_key]["header"].append(col)
+                        existing_cols.add(col)
+        elif current_key is not None and current_hdr is not None:
+            sections[current_key]["rows"].append(dict(zip(current_hdr, row)))
     return sections
 
 
-def _row_dedup_key(hdr: tuple[str, ...], row: list[str]):
-    h_set = set(hdr)
-    d = dict(zip(hdr, row))
-    if "CashLong" in h_set and "Total" in h_set and "ReportDate" in h_set and d.get("ReportDate"):
+def _row_dedup_key_dict(sec_key, hdr: list[str], d: dict):
+    sec_name = sec_key[1] if sec_key[0] == "SEC" else ""
+    if sec_name == "EquitySummaryInBase" and d.get("ReportDate"):
         return ("NAV", d["ReportDate"])
-    if "StartingValue" in h_set and "EndingValue" in h_set and "ToDate" in h_set and d.get("ToDate"):
+    if sec_name == "ChangeInNAV" and d.get("ToDate"):
         return ("CHG", d.get("FromDate", ""), d["ToDate"])
-    if "TransactionMtmPnl" in h_set and "PriorOpenMtmPnl" in h_set:
+    if sec_name == "MTMPerformanceSummaryInBase":
         return (
             "MTM",
             d.get("ReportDate", "") or d.get("ToDate", "") or d.get("FromDate", ""),
@@ -117,7 +149,7 @@ def _row_dedup_key(hdr: tuple[str, ...], row: list[str]):
             d.get("Symbol", ""),
             d.get("Conid", ""),
         )
-    if "FifoPnlRealized" in h_set and "TradeDate" in h_set:
+    if sec_name == "Trades":
         tid = d.get("TradeID", "") or d.get("TransactionID", "")
         if tid:
             return (
@@ -129,7 +161,7 @@ def _row_dedup_key(hdr: tuple[str, ...], row: list[str]):
                 d.get("Quantity", ""),
                 d.get("TradePrice", ""),
             )
-    if "ActivityCode" in h_set and "Balance" in h_set and "Amount" in h_set:
+    if sec_name == "StatementOfFunds":
         txid = d.get("TransactionID", "") or d.get("TradeID", "")
         if txid:
             return (
@@ -140,20 +172,27 @@ def _row_dedup_key(hdr: tuple[str, ...], row: list[str]):
                 d.get("Amount", ""),
                 d.get("Balance", ""),
             )
-    return ("RAW", tuple(row))
+    if sec_name == "OpenPositions":
+        return (
+            "POS",
+            d.get("ReportDate", ""),
+            d.get("LevelOfDetail", ""),
+            d.get("AssetClass", ""),
+            (d.get("Symbol") or "").strip(),
+            d.get("Conid", ""),
+        )
+    return ("RAW", tuple(d.get(c, "") for c in hdr))
 
 
 def _extract_flex_max_date(sections: OrderedDict) -> str:
     max_dt = ""
-    for hdr, rows in sections.items():
+    for sec in sections.values():
+        rows = sec["rows"]
         for col in ("ReportDate", "ToDate", "TradeDate"):
-            if col in hdr:
-                idx = hdr.index(col)
-                for r in rows:
-                    if idx < len(r):
-                        val = re.sub(r"[^0-9]", "", r[idx])
-                        if len(val) == 8 and val > max_dt:
-                            max_dt = val
+            for d in rows:
+                val = re.sub(r"[^0-9]", "", d.get(col, ""))
+                if len(val) == 8 and val > max_dt:
+                    max_dt = val
     return max_dt or datetime.datetime.now(NY_TZ).strftime("%Y%m%d")
 
 
@@ -165,51 +204,73 @@ def merge_ibkr_csv(existing_csv_path: str, new_content: str, out_csv_path: str) 
 
     new_sections = _parse_sections_from_reader(csv.reader(io.StringIO(new_content)))
 
-    all_headers = list(old_sections.keys())
-    for hdr in new_sections:
-        if hdr not in old_sections:
-            all_headers.append(hdr)
+    all_keys = list(old_sections.keys())
+    for k in new_sections:
+        if k not in old_sections:
+            all_keys.append(k)
 
     merged = OrderedDict()
-    for hdr in all_headers:
-        old_rows = old_sections.get(hdr, [])
-        new_rows = new_sections.get(hdr, [])
-        h_set = set(hdr)
+    for sec_key in all_keys:
+        old_sec = old_sections.get(sec_key)
+        new_sec = new_sections.get(sec_key)
 
-        # Snapshot sections: use latest Flex snapshot if present
-        is_snapshot = (
-            ("AccountCapabilities" in h_set and "DateOpened" in h_set)
-            or ("MarkPrice" in h_set and "PositionValue" in h_set and "FifoPnlUnrealized" in h_set)
-        )
-        if is_snapshot and new_rows:
-            merged[hdr] = list(new_rows)
+        # Union of columns: preserve existing order, append any new columns
+        hdr = list(old_sec["header"]) if old_sec else list(new_sec["header"])
+        if old_sec and new_sec:
+            col_set = set(hdr)
+            for col in new_sec["header"]:
+                if col not in col_set:
+                    hdr.append(col)
+                    col_set.add(col)
+
+        old_rows = old_sec["rows"] if old_sec else []
+        new_rows = new_sec["rows"] if new_sec else []
+        sec_name = sec_key[1] if sec_key[0] == "SEC" else ""
+
+        # Snapshot sections: keep ONLY latest snapshot, deduplicated cleanly
+        if sec_name in ("AccountInformation", "OpenPositions") and new_rows:
+            if sec_name == "OpenPositions":
+                max_dt = max((r.get("ReportDate", "") for r in new_rows), default="")
+                snap_rows = [r for r in new_rows if not max_dt or r.get("ReportDate", "") == max_dt]
+                deduped = OrderedDict()
+                for r in snap_rows:
+                    deduped[_row_dedup_key_dict(sec_key, hdr, r)] = r
+                merged[sec_key] = {"header": hdr, "rows": list(deduped.values())}
+            else:
+                merged[sec_key] = {"header": hdr, "rows": list(new_rows[-1:])}
             continue
 
-        # Time-series / Ledger / Trades / MTM sections: merge & deduplicate, new overrides old on key match
+        # Time-series / Ledger / Trades / MTM sections: merge & deduplicate by semantic key
         keyed = OrderedDict()
         for r in old_rows:
-            k = _row_dedup_key(hdr, r)
-            keyed[k] = r
+            keyed[_row_dedup_key_dict(sec_key, hdr, r)] = r
         for r in new_rows:
-            k = _row_dedup_key(hdr, r)
-            keyed[k] = r
+            k = _row_dedup_key_dict(sec_key, hdr, r)
+            if k in keyed:
+                # Merge field-by-field so non-empty old fields aren't wiped by schema reductions
+                combined = dict(keyed[k])
+                for col, val in r.items():
+                    if val != "" or col not in combined:
+                        combined[col] = val
+                keyed[k] = combined
+            else:
+                keyed[k] = r
 
         rows_out = list(keyed.values())
-        if "CashLong" in h_set and "Total" in h_set and "ReportDate" in h_set:
-            idx = hdr.index("ReportDate")
-            rows_out.sort(key=lambda r: r[idx] if idx < len(r) else "")
-        elif "StartingValue" in h_set and "EndingValue" in h_set and "ToDate" in h_set:
-            idx = hdr.index("ToDate")
-            rows_out.sort(key=lambda r: r[idx] if idx < len(r) else "")
+        if sec_name == "EquitySummaryInBase":
+            rows_out.sort(key=lambda r: r.get("ReportDate", ""))
+        elif sec_name == "ChangeInNAV":
+            rows_out.sort(key=lambda r: r.get("ToDate", ""))
 
-        merged[hdr] = rows_out
+        merged[sec_key] = {"header": hdr, "rows": rows_out}
 
     with open(out_csv_path, "w", encoding="utf-8", newline="") as f:
         writer = csv.writer(f, quoting=csv.QUOTE_ALL, lineterminator="\n")
-        for hdr, rows in merged.items():
-            writer.writerow(list(hdr))
-            for r in rows:
-                writer.writerow(r)
+        for sec in merged.values():
+            hdr = sec["header"]
+            writer.writerow(hdr)
+            for r in sec["rows"]:
+                writer.writerow([r.get(c, "") for c in hdr])
 
     return {
         "old_sections": len(old_sections),
@@ -439,8 +500,13 @@ def parse_ibkr_csv(csv_path: str) -> dict:
     positions = []
     if pos_rows:
         max_pos_date = max(r.get("ReportDate", "") for r in pos_rows)
+        seen_pos = set()
         for r in pos_rows:
             if r.get("ReportDate") == max_pos_date and r.get("LevelOfDetail") == "SUMMARY":
+                pk = (r.get("AssetClass", ""), (r.get("Symbol") or "").strip(), r.get("Conid", ""))
+                if pk in seen_pos:
+                    continue
+                seen_pos.add(pk)
                 positions.append({
                     "ac": r.get("AssetClass", ""),
                     "sym": r.get("Symbol", ""),
