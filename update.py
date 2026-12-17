@@ -687,10 +687,58 @@ def _fetch_one_quote(sym: str, expected_dt: str, need_prev_close: bool = True):
     return q
 
 
+
+def parse_occ_option_symbol(sym: str):
+    """Parse OCC option symbol like 'NOW   270521P00100000' -> (underlying, 'YYYY-MM-DD', 'P'|'C', strike)."""
+    m = re.match(r"^([A-Z\.]+)\s+(\d{6})([CP])(\d{8})$", (sym or "").strip())
+    if not m:
+        return None
+    und, yymmdd, cp, strike_raw = m.groups()
+    try:
+        expiry = f"20{yymmdd[:2]}-{yymmdd[2:4]}-{yymmdd[4:6]}"
+        strike = int(strike_raw) / 1000.0
+        return und, expiry, cp, strike
+    except Exception:
+        return None
+
+
+def fetch_option_close(sym: str):
+    """Fetch latest option price via yfinance option_chain (lastPrice or bid/ask mid)."""
+    parsed = parse_occ_option_symbol(sym)
+    if not parsed:
+        return None
+    und, expiry, cp, strike = parsed
+    try:
+        import yfinance as yf
+        chain = yf.Ticker(und).option_chain(expiry)
+        df = chain.puts if cp == "P" else chain.calls
+        if df is None or df.empty:
+            return None
+        row = df.loc[(df["strike"] - strike).abs() < 0.01]
+        if row.empty:
+            return None
+        rec = row.iloc[0]
+        bid = float(rec.get("bid") or 0)
+        ask = float(rec.get("ask") or 0)
+        last_px = float(rec.get("lastPrice") or 0)
+        px = round((bid + ask) / 2.0, 4) if (bid > 0 and ask > 0) else (round(last_px, 4) if last_px > 0 else None)
+        if not px:
+            return None
+        return {
+            "price": px,
+            "prevClose": None,
+            "quoteDate": last_completed_us_trading_date(),
+            "source": "yfinance-Opt",
+        }
+    except Exception:
+        return None
+
+
 def fetch_market_quotes(positions: list) -> dict:
     """Fetch official regular-session closing prices concurrently (Nasdaq first, Yahoo fallback)."""
     stk_syms = sorted(set(p["sym"].strip() for p in positions if p.get("ac") == "STK" and p.get("sym")))
-    if not stk_syms:
+    opt_syms = sorted(set(p["sym"].strip() for p in positions if p.get("ac") == "OPT" and p.get("sym")))
+    if not stk_syms and not opt_syms:
         return {}
 
     print(f"Fetching official regular-session closing prices concurrently for {len(stk_syms)} holdings: {', '.join(stk_syms)}")
@@ -712,6 +760,13 @@ def fetch_market_quotes(positions: list) -> dict:
             print(f"  {sym}: ${q['price']:.2f} (closeDate={q['quoteDate']}, src={q['source']})")
         else:
             print(f"  {sym}: no regular close available (keeping Flex valuation)")
+    for sym in opt_syms:
+        oq = fetch_option_close(sym)
+        if oq:
+            quotes[sym] = oq
+            print(f"  {sym}: ${oq['price']:.2f} (closeDate={oq['quoteDate']}, src={oq['source']})")
+        else:
+            print(f"  {sym}: no option quote available (keeping Flex valuation)")
     return quotes
 
 

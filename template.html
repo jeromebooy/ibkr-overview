@@ -1067,9 +1067,21 @@
       const grossExposure = Math.abs(latestNav.stk) + Math.abs(latestNav.opt);
       const leverage = latestNav.tot > 0 ? grossExposure / latestNav.tot : 0;
 
+      // True 1-day PnL across all positions with a valid prevClose (live or baked prevPx)
+      let posDayPnlSum = 0, posDayCount = 0;
+      for (const p of effectivePositions) {
+        if (Number.isFinite(p.prevClose) && p.prevClose > 0) {
+          posDayPnlSum += (p.effPx - p.prevClose) * p.qty * p.mult;
+          posDayCount++;
+        }
+      }
       const latestChg = effChgSeries.length ? effChgSeries[effChgSeries.length - 1] : { mtm: 0, twr: 0 };
-      const displayDayPnl = (hasLive && hasPrevClose) ? liveDayPnl : latestChg.mtm;
-      const displayDayPct = (hasLive && hasPrevClose && (latestNav.tot - liveDayPnl) > 0) ? (liveDayPnl / (latestNav.tot - liveDayPnl)) * 100 : latestChg.twr;
+      const usePosDay = posDayCount > 0;
+      const displayDayPnl = (hasLive && hasPrevClose) ? liveDayPnl : (usePosDay ? posDayPnlSum : latestChg.mtm);
+      const dayBaseNav = latestNav.tot - displayDayPnl;
+      const displayDayPct = (hasLive && hasPrevClose && dayBaseNav > 0)
+        ? (liveDayPnl / dayBaseNav) * 100
+        : (usePosDay && dayBaseNav > 0 ? (posDayPnlSum / dayBaseNav) * 100 : latestChg.twr);
 
       return {
         hasLive, liveCount, navDelta, flexLatest, latestNav, firstNavDate,
@@ -1246,7 +1258,11 @@
             <td class="px-3 py-3 text-right text-muted">${fmtUSD(p.costPx)}</td>
             <td class="px-3 py-3 text-right"><div class="font-medium text-main">${fmtUSD(p.effPx)}</div><div>${srcBadge}${daySub}</div></td>
             <td class="px-3 py-3 text-right"><div class="privacy-val font-medium text-main">${fmtUSD(p.effVal)}</div><div class="text-[11px] text-subtle">${navWeight.toFixed(1)}%</div></td>
-            <td class="py-3 pl-3 text-right"><div class="privacy-val font-medium ${unrCls}">${fmtUSD(p.effUnr, true)}</div><div class="text-[11px] ${unrCls}">${fmtPct(unrPct)}</div></td>
+            <td class="py-3 pl-3 text-right">${state.posMetric === 'day'
+              ? (hasPosDay
+                  ? `<div class="privacy-val font-medium ${dayCls}">${fmtUSD(posDayUsd, true)}</div><div class="text-[11px] ${dayCls}">${fmtPct(posDayPct)}</div>`
+                  : `<div class="font-medium text-subtle">--</div><div class="text-[11px] text-subtle">待同步</div>`)
+              : `<div class="privacy-val font-medium ${unrCls}">${fmtUSD(p.effUnr, true)}</div><div class="text-[11px] ${unrCls}">${fmtPct(unrPct)}</div>`}</td>
           </tr>
         `);
 
