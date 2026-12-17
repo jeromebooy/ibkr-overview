@@ -74,14 +74,23 @@ def parse_nasdaq_date(ts_str: str) -> str:
 
 
 def last_completed_us_trading_date(now_ny: datetime.datetime | None = None) -> str:
-    """Return the most recent weekday <= today (or < today if before 16:00 ET)."""
+    """Return the most recent weekday <= today (or < today if before 16:05 ET)."""
     now_ny = now_ny or datetime.datetime.now(NY_TZ)
     d = now_ny.date()
-    if now_ny.weekday() < 5 and now_ny.hour < 16:
+    if now_ny.weekday() < 5 and (now_ny.hour, now_ny.minute) < (16, 5):
         d -= datetime.timedelta(days=1)
     while d.weekday() >= 5:
         d -= datetime.timedelta(days=1)
     return d.strftime("%Y%m%d")
+
+
+def is_us_regular_session_open(now_ny: datetime.datetime | None = None) -> bool:
+    """Return True if US regular trading session (09:30-16:05 ET on weekdays) is currently active."""
+    now_ny = now_ny or datetime.datetime.now(NY_TZ)
+    if now_ny.weekday() >= 5:
+        return False
+    hm = (now_ny.hour, now_ny.minute)
+    return (9, 30) <= hm < (16, 5)
 
 
 
@@ -597,23 +606,32 @@ def extract_regular_close_from_nasdaq_info(data: dict, now_ny: datetime.datetime
             return {"price": round(sec_px, 4), "prevClose": None, "quoteDate": q_date, "source": "Nasdaq-Close"}
         return None
 
-    # During regular market open, primaryData is intraday live (not a completed close)
-    if is_open:
+    expected_dt = last_completed_us_trading_date(now_ny)
+
+    # During regular market open (or by clock 09:30-16:05 ET), NEVER treat primaryData as close
+    if is_open or is_us_regular_session_open(now_ny):
         return None
 
-    # Market is Closed: primaryData is regular-session close (unless timestamp says After-Hours)
+    # Strictly require explicit closed status before trusting primaryData
+    if "closed" not in market_status:
+        return None
+
     prim_ts = (primary.get("lastTradeTimestamp") or "").lower()
     if "after" in prim_ts or "pre" in prim_ts:
         sec_px = parse_price_str(secondary.get("lastSalePrice"))
         if sec_px:
-            q_date = parse_nasdaq_date(secondary.get("lastTradeTimestamp") or "") or last_completed_us_trading_date(now_ny)
+            q_date = parse_nasdaq_date(secondary.get("lastTradeTimestamp") or "") or expected_dt
+            if q_date > expected_dt:
+                return None
             return {"price": round(sec_px, 4), "prevClose": None, "quoteDate": q_date, "source": "Nasdaq-Close"}
         return None
 
     last_px = parse_price_str(primary.get("lastSalePrice"))
     if not last_px:
         return None
-    q_date = parse_nasdaq_date(primary.get("lastTradeTimestamp") or "") or last_completed_us_trading_date(now_ny)
+    q_date = parse_nasdaq_date(primary.get("lastTradeTimestamp") or "") or expected_dt
+    if q_date > expected_dt:
+        return None
     return {"price": round(last_px, 4), "prevClose": None, "quoteDate": q_date, "source": "Nasdaq-Close"}
 
 
@@ -634,8 +652,10 @@ def fetch_nasdaq_close(sym: str, need_prev_close: bool = True):
             with urllib.request.urlopen(req, timeout=12) as resp:
                 body = json.loads(resp.read().decode("utf-8"))
             info_res = extract_regular_close_from_nasdaq_info((body or {}).get("data"), now_ny)
+            if info_res and info_res.get("quoteDate", "") > expected_dt:
+                info_res = None
             if info_res:
-                if info_res["quoteDate"] >= expected_dt and not need_prev_close:
+                if info_res["quoteDate"] == expected_dt and not need_prev_close:
                     return info_res
                 if not stale_fallback or info_res["quoteDate"] > stale_fallback["quoteDate"]:
                     stale_fallback = info_res
@@ -667,10 +687,11 @@ def fetch_nasdaq_close(sym: str, need_prev_close: bool = True):
                         "quoteDate": q_date,
                         "source": "Nasdaq-Close",
                     }
-                    if q_date >= expected_dt:
-                        return cand
-                    if not stale_fallback or q_date > stale_fallback["quoteDate"]:
-                        stale_fallback = cand
+                    if q_date <= expected_dt:
+                        if q_date == expected_dt:
+                            return cand
+                        if not stale_fallback or q_date > stale_fallback["quoteDate"]:
+                            stale_fallback = cand
         except Exception:
             if info_res and info_res["quoteDate"] >= expected_dt:
                 return info_res
@@ -697,10 +718,8 @@ def fetch_yahoo_close(sym: str):
         hist = ticker.history(period="5d", auto_adjust=False)
         if hist is not None and not hist.empty:
             closes = hist["Close"].dropna()
-            # Filter out today's incomplete intraday bar if market hasn't closed yet
-            today_ny = now_ny.strftime("%Y%m%d")
-            if now_ny.weekday() < 5 and now_ny.hour < 16:
-                closes = closes[closes.index.strftime("%Y%m%d") < today_ny]
+            # Strictly keep only completed trading dates <= expected_close_dt (in ET)
+            closes = closes[closes.index.strftime("%Y%m%d") <= expected_close_dt]
             if len(closes) > 0:
                 hist_px = float(closes.iloc[-1])
                 hist_prev = float(closes.iloc[-2]) if len(closes) >= 2 else None
@@ -750,19 +769,19 @@ def _fetch_one_quote(sym: str, expected_dt: str, need_prev_close: bool = True, r
         q = fetch_nasdaq_close(sym, need_prev_close=need_prev_close)
         if not q or q.get("quoteDate", "") < expected_dt or (need_prev_close and not q.get("prevClose")):
             yq = fetch_yahoo_close(sym)
-            if yq:
-                if not q:
+            if yq and yq.get("quoteDate", "") <= expected_dt:
+                if not q or q.get("quoteDate", "") > expected_dt:
                     q = yq
                 elif yq.get("quoteDate", "") > q.get("quoteDate", ""):
                     q = yq
                 elif yq.get("quoteDate", "") == q.get("quoteDate", "") and not q.get("prevClose") and yq.get("prevClose"):
                     q["prevClose"] = yq["prevClose"]
-        if q:
+        if q and q.get("quoteDate", "") <= expected_dt:
             if not best_q or q.get("quoteDate", "") > best_q.get("quoteDate", ""):
                 best_q = q
             elif q.get("quoteDate", "") == best_q.get("quoteDate", "") and not best_q.get("prevClose") and q.get("prevClose"):
                 best_q["prevClose"] = q["prevClose"]
-        is_complete = best_q and best_q.get("quoteDate", "") >= expected_dt and (not need_prev_close or bool(best_q.get("prevClose")))
+        is_complete = best_q and best_q.get("quoteDate", "") == expected_dt and (not need_prev_close or bool(best_q.get("prevClose")))
         if is_complete:
             return best_q
         if attempt < retries:
@@ -817,7 +836,7 @@ def fetch_option_close(sym: str):
         return None
 
 
-def fetch_market_quotes(positions: list) -> dict:
+def fetch_market_quotes(positions: list, flex_date: str = '') -> dict:
     """Fetch official regular-session closing prices concurrently (Nasdaq first, Yahoo fallback)."""
     stk_syms = sorted(set(p["sym"].strip() for p in positions if p.get("ac") == "STK" and p.get("sym")))
     opt_syms = sorted(set(p["sym"].strip() for p in positions if p.get("ac") == "OPT" and p.get("sym")))
@@ -843,13 +862,22 @@ def fetch_market_quotes(positions: list) -> dict:
             print(f"  {sym}: ${q['price']:.2f} (closeDate={q['quoteDate']}, src={q['source']})")
         else:
             print(f"  {sym}: no regular close available (keeping Flex valuation)")
-    for sym in opt_syms:
-        oq = fetch_option_close(sym)
-        if oq:
-            quotes[sym] = oq
-            print(f"  {sym}: ${oq['price']:.2f} (closeDate={oq['quoteDate']}, src={oq['source']})")
-        else:
-            print(f"  {sym}: no option quote available (keeping Flex valuation)")
+    flex_latest_dt = max((p.get("flexDate", "") for p in positions if p.get("flexDate")), default="")
+    if not flex_latest_dt and opt_syms:
+        # Caller can pass flex_date via payload if needed; default conservative: skip live intraday option quotes
+        pass
+    if flex_date and flex_date >= expected_dt:
+        print(f"  OPT: Flex valuation ({flex_date}) is already up to date; keeping official Flex option closing price.")
+    elif is_us_regular_session_open():
+        print("  OPT: US regular session is open; keeping official Flex closing valuation (no live intraday option quotes).")
+    else:
+        for sym in opt_syms:
+            oq = fetch_option_close(sym)
+            if oq:
+                quotes[sym] = oq
+                print(f"  {sym}: ${oq['price']:.2f} (closeDate={oq['quoteDate']}, src={oq['source']})")
+            else:
+                print(f"  {sym}: no option quote available (keeping Flex valuation)")
     return quotes
 
 
@@ -1035,7 +1063,7 @@ def main():
 
     payload = parse_ibkr_csv(CSV_PATH)
     if not args.offline:
-        quotes = fetch_market_quotes(payload.get("positions", []))
+        quotes = fetch_market_quotes(payload.get("positions", []), flex_date=payload.get("flexDate", ""))
         payload = apply_quotes_to_payload(payload, quotes)
         fetch_closed_exit_quotes(payload.get("closedExits", []))
         nav_s = payload.get("navSeries", [])
