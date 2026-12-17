@@ -631,7 +631,7 @@ def fetch_nasdaq_close(sym: str, need_prev_close: bool = True):
         info_url = f"https://api.nasdaq.com/api/quote/{sym}/info?assetclass={asset_class}"
         try:
             req = urllib.request.Request(info_url, headers=headers)
-            with urllib.request.urlopen(req, timeout=8) as resp:
+            with urllib.request.urlopen(req, timeout=12) as resp:
                 body = json.loads(resp.read().decode("utf-8"))
             info_res = extract_regular_close_from_nasdaq_info((body or {}).get("data"), now_ny)
             if info_res:
@@ -646,7 +646,7 @@ def fetch_nasdaq_close(sym: str, need_prev_close: bool = True):
         hist_url = f"https://api.nasdaq.com/api/quote/{sym}/historical?assetclass={asset_class}&fromdate={from_dt}&limit=5"
         try:
             req = urllib.request.Request(hist_url, headers=headers)
-            with urllib.request.urlopen(req, timeout=8) as resp:
+            with urllib.request.urlopen(req, timeout=12) as resp:
                 body = json.loads(resp.read().decode("utf-8"))
             rows = (((body or {}).get("data") or {}).get("tradesTable") or {}).get("rows") or []
             if rows:
@@ -744,13 +744,30 @@ def fetch_yahoo_close(sym: str):
     return None
 
 
-def _fetch_one_quote(sym: str, expected_dt: str, need_prev_close: bool = True):
-    q = fetch_nasdaq_close(sym, need_prev_close=need_prev_close)
-    if not q or q.get("quoteDate", "") < expected_dt:
-        yq = fetch_yahoo_close(sym)
-        if yq and (not q or yq.get("quoteDate", "") > q.get("quoteDate", "")):
-            q = yq
-    return q
+def _fetch_one_quote(sym: str, expected_dt: str, need_prev_close: bool = True, retries: int = 2):
+    best_q = None
+    for attempt in range(retries + 1):
+        q = fetch_nasdaq_close(sym, need_prev_close=need_prev_close)
+        if not q or q.get("quoteDate", "") < expected_dt or (need_prev_close and not q.get("prevClose")):
+            yq = fetch_yahoo_close(sym)
+            if yq:
+                if not q:
+                    q = yq
+                elif yq.get("quoteDate", "") > q.get("quoteDate", ""):
+                    q = yq
+                elif yq.get("quoteDate", "") == q.get("quoteDate", "") and not q.get("prevClose") and yq.get("prevClose"):
+                    q["prevClose"] = yq["prevClose"]
+        if q:
+            if not best_q or q.get("quoteDate", "") > best_q.get("quoteDate", ""):
+                best_q = q
+            elif q.get("quoteDate", "") == best_q.get("quoteDate", "") and not best_q.get("prevClose") and q.get("prevClose"):
+                best_q["prevClose"] = q["prevClose"]
+        is_complete = best_q and best_q.get("quoteDate", "") >= expected_dt and (not need_prev_close or bool(best_q.get("prevClose")))
+        if is_complete:
+            return best_q
+        if attempt < retries:
+            time.sleep(1.0)
+    return best_q
 
 
 
@@ -810,7 +827,7 @@ def fetch_market_quotes(positions: list) -> dict:
     print(f"Fetching official regular-session closing prices concurrently for {len(stk_syms)} holdings: {', '.join(stk_syms)}")
     expected_dt = last_completed_us_trading_date()
     quotes = {}
-    with ThreadPoolExecutor(max_workers=min(8, len(stk_syms))) as pool:
+    with ThreadPoolExecutor(max_workers=min(5, len(stk_syms))) as pool:
         fut_map = {pool.submit(_fetch_one_quote, sym, expected_dt, True): sym for sym in stk_syms}
         for fut in as_completed(fut_map):
             sym = fut_map[fut]
@@ -889,7 +906,7 @@ def fetch_closed_exit_quotes(closed_exits: list, max_items: int | None = None) -
     print(f"Fetching latest regular closes concurrently for {len(targets)} closed symbols...")
     expected_dt = last_completed_us_trading_date()
     ok, missing = 0, []
-    with ThreadPoolExecutor(max_workers=min(8, len(targets))) as pool:
+    with ThreadPoolExecutor(max_workers=min(5, len(targets))) as pool:
         fut_map = {pool.submit(_fetch_one_quote, item["sym"], expected_dt, False): item for item in targets}
         for fut in as_completed(fut_map):
             item = fut_map[fut]
