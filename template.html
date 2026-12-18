@@ -9,7 +9,7 @@
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <style>
     :root {
-      --bg: #050507;
+      --bg: #0B0B0C;
       --surface: rgba(28, 28, 34, 0.52);
       --surface-2: rgba(255, 255, 255, 0.07);
       --hairline: rgba(255, 255, 255, 0.07);
@@ -28,9 +28,9 @@
       --sage: #22C55E;
       --rose: #EF4444;
       --rose-fill: rgba(239, 68, 68, 0.15);
-      --warn-bg: rgba(255, 214, 10, 0.06);
-      --warn-border: rgba(255, 214, 10, 0.22);
-      --warn-text: #FFD60A;
+      --warn-bg: rgba(255, 255, 255, 0.045);
+      --warn-border: rgba(255, 255, 255, 0.12);
+      --warn-text: #D1D2D6;
       --accent-blue: #E4E4E7;
       --accent-teal: #B4F53A;
       --dock-bg: rgba(28, 28, 30, 0.72);
@@ -40,7 +40,7 @@
       --glass-bg: rgba(24, 24, 30, 0.56);
       --glass-border: rgba(255, 255, 255, 0.11);
       --glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.09);
-      --glass-sticky: rgba(12, 12, 16, 0.96);
+      --glass-sticky: rgba(11, 11, 12, 0.96);
       --popover-bg: rgba(22, 22, 28, 0.88);
     }
 
@@ -64,9 +64,9 @@
       --sage: #16A34A;
       --rose: #DC2626;
       --rose-fill: rgba(220, 38, 38, 0.13);
-      --warn-bg: rgba(217, 119, 6, 0.08);
-      --warn-border: rgba(217, 119, 6, 0.24);
-      --warn-text: #92400E;
+      --warn-bg: rgba(15, 23, 42, 0.045);
+      --warn-border: rgba(15, 23, 42, 0.12);
+      --warn-text: #334155;
       --accent-blue: #334155;
       --accent-teal: #65A30D;
       --dock-bg: rgba(255, 255, 255, 0.72);
@@ -283,6 +283,93 @@
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { background: var(--hairline-strong); border-radius: 3px; }
+
+    /* Approved additions: crosshair 2x2 grid, monochrome stale badge, recent trades & event card */
+    .sync-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 10.5px;
+      font-weight: 500;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: var(--muted);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+    }
+    [data-theme="light"] .sync-pill {
+      background: rgba(15, 23, 42, 0.055);
+      border-color: rgba(15, 23, 42, 0.16);
+      color: var(--muted);
+    }
+    .sync-pill.active {
+      background: var(--text);
+      color: var(--bg);
+      border-color: var(--text);
+      font-weight: 600;
+    }
+    .stale-badge {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 999px;
+      padding: 1.5px 6px;
+      font-size: 9.5px;
+      font-weight: 500;
+      line-height: 1.15;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    [data-theme="light"] .stale-badge {
+      background: rgba(15, 23, 42, 0.05);
+      border-color: rgba(15, 23, 42, 0.14);
+    }
+    .pos-stale .pos-val-muted { opacity: 0.58; }
+    .crosshair-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border-top: 1px solid var(--hairline);
+    }
+    .ch-cell {
+      padding: 14px 10px 12px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .ch-cell:nth-child(even) {
+      padding-left: 16px;
+      padding-right: 0;
+      border-left: 1px solid var(--hairline);
+    }
+    .ch-cell:nth-child(1),
+    .ch-cell:nth-child(2) {
+      border-bottom: 1px solid var(--hairline);
+    }
+    @media (min-width: 768px) {
+      .crosshair-grid { grid-template-columns: repeat(4, 1fr); }
+      .ch-cell { padding: 14px 16px 8px; border-bottom: none !important; border-left: 1px solid var(--hairline); }
+      .ch-cell:first-child { padding-left: 0; border-left: none; }
+    }
+    .recent-row {
+      display: grid;
+      grid-template-columns: 46px 1fr auto;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 0;
+      border-bottom: 1px solid var(--row-divider);
+      font-size: 13px;
+    }
+    .recent-row:last-child { border-bottom: none; }
+    .event-card {
+      border: 1px solid var(--hairline-strong);
+      border-radius: 10px;
+      padding: 14px 15px;
+      background: transparent;
+    }
   </style>
 </head>
 <body>
@@ -307,6 +394,7 @@
           <span id="quote-status-dot" class="h-1.5 w-1.5 rounded-full" style="background: var(--muted);"></span>
           <span id="header-date-text">12-10 收盘</span>
         </span>
+        <button id="header-stale-pill" type="button" class="sync-pill hidden tabular-nums" title="筛选旧价标的"></button>
       </div>
 
       <!-- Actions: Privacy + More on mobile; full actions on md+ -->
@@ -412,23 +500,27 @@
           </div>
         </div>
 
-        <!-- Block 2: 2x2 Core Performance Grid (YTD, CAGR, Total PnL, Current Drawdown) -->
-        <div class="mt-5 pt-4 hairline-t grid grid-cols-2 gap-x-6 gap-y-3 text-xs tabular-nums md:grid-cols-4 md:gap-x-6">
-          <div>
-            <div class="text-[11px] text-subtle">今年以来 (YTD)</div>
-            <div id="kv-ytd" class="mt-0.5 text-sm font-semibold text-up">+25.48%</div>
+        <!-- Block 2: 2x2 Hairline Crosshair Returns Grid (YTD, CAGR, Drawdown, S&P 500) -->
+        <div class="mt-5 crosshair-grid text-xs tabular-nums">
+          <div class="ch-cell">
+            <div class="text-[10px] font-semibold tracking-wider text-subtle uppercase">YTD · 今年以来</div>
+            <div id="kv-ytd" class="text-lg font-bold text-up">--</div>
+            <div id="kv-ytd-sub" class="text-[10.5px] text-subtle">自年初累计</div>
           </div>
-          <div>
-            <div class="text-[11px] text-subtle">历史年化 (CAGR)</div>
-            <div id="kv-cagr" class="mt-0.5 text-sm font-semibold text-up">+26.42%</div>
+          <div class="ch-cell">
+            <div class="text-[10px] font-semibold tracking-wider text-subtle uppercase">CAGR · 年化复合</div>
+            <div id="kv-cagr" class="text-lg font-bold text-up">--</div>
+            <div class="text-[10.5px] text-subtle">按实际天数折年</div>
           </div>
-          <div>
-            <div class="text-[11px] text-subtle">总盈亏 (含已清仓)</div>
-            <div id="kv-total-pnl" class="privacy-val mt-0.5 text-sm font-semibold text-up">+$9,010.26 (+50.39%)</div>
+          <div class="ch-cell">
+            <div class="text-[10px] font-semibold tracking-wider text-subtle uppercase">DRAWDOWN · 距高点</div>
+            <div id="kv-curr-dd" class="text-lg font-bold text-down">--</div>
+            <div id="kv-dd-sub" class="text-[10.5px] text-subtle">收益高点</div>
           </div>
-          <div>
-            <div class="text-[11px] text-subtle">当前距高点回撤</div>
-            <div id="kv-curr-dd" class="mt-0.5 text-sm font-semibold text-down">-7.14%</div>
+          <div class="ch-cell">
+            <div class="text-[10px] font-semibold tracking-wider text-subtle uppercase">S&amp;P 500 · 同期</div>
+            <div id="kv-sp500" class="text-lg font-bold text-muted">--</div>
+            <div class="text-[10.5px] text-subtle">标普同期累计</div>
           </div>
         </div>
       </div>
@@ -482,6 +574,28 @@
             </thead>
             <tbody id="positions-tbody" class="tabular-nums"></tbody>
           </table>
+        </div>
+
+        <div id="pos-unr-total-line" class="mt-4 text-xs text-muted tabular-nums"></div>
+      </div>
+
+      <!-- RECENT · 最近动态 (最近 5 笔交易) -->
+      <div class="pt-5 hairline-t">
+        <div class="mb-2 flex items-center justify-between gap-2">
+          <span class="text-[10.5px] font-semibold tracking-wider text-subtle uppercase">RECENT · 最近动态</span>
+          <span class="text-[11px] text-subtle">最近 5 笔交易</span>
+        </div>
+        <div id="recent-trades-list" class="border-t tabular-nums" style="border-color: var(--row-divider);"></div>
+      </div>
+
+      <!-- Next Event Reminder Box (configured via NEXT_EVENT_CONFIG) -->
+      <div>
+        <div class="event-card">
+          <div class="flex items-baseline justify-between gap-3 mb-2">
+            <span id="event-card-title" class="text-sm font-semibold text-main">下一事件 · 下一轮财报季</span>
+            <span id="event-card-date" class="text-xs font-semibold whitespace-nowrap" style="color: var(--port);">约 2027 年 2 月</span>
+          </div>
+          <p id="event-card-body" class="m-0 text-xs leading-relaxed text-muted"></p>
         </div>
       </div>
     </section>
@@ -894,12 +1008,45 @@
       if (saved) Object.assign(quoteConfig, JSON.parse(saved));
     } catch (_) {}
 
+    // 可在顶部直接编辑下一事件提醒文案
+    const NEXT_EVENT_CONFIG = {
+      title: '下一事件 · 下一轮财报季',
+      dateLabel: '约 2027 年 2 月',
+      body: '各家 Q4/季度财报陆续发布。本轮五家财报（RKLB、CRWV、NVDA、AVGO、ORCL）已全部发布，ORCL Q2 FY2027 为最后一场（2026-12-14 发布）。'
+    };
+
+    function fmtWholeUSD(val, showSign = false) {
+      if (!Number.isFinite(val)) return '--';
+      const rounded = Math.round(val);
+      const abs = Math.abs(rounded).toLocaleString('en-US');
+      if (rounded < 0) return `-$${abs}`;
+      if (showSign && rounded > 0) return `+$${abs}`;
+      return `$${abs}`;
+    }
+
+    function parseOptionDisplay(sym) {
+      const s = String(sym || '').trim();
+      const m = s.match(/^([A-Z]+)\s+(\d{2})(\d{2})(\d{2})([CP])(\d{8})$/);
+      if (!m) return { shortLabel: s, detail: '期权合约', isPut: false, isCall: false };
+      const [, root, yy, mm, dd, cp, strikeRaw] = m;
+      const strike = parseInt(strikeRaw, 10) / 1000;
+      const strikeStr = Number.isInteger(strike) ? `$${strike}` : `$${strike.toFixed(2)}`;
+      return {
+        root,
+        shortLabel: `20${yy}-${mm} ${strikeStr}`,
+        detail: cp === 'P' ? '看跌' : '看涨',
+        isPut: cp === 'P',
+        isCall: cp === 'C'
+      };
+    }
+
     const state = {
       view: 'today',
       theme: 'dark',
       colorScheme: 'us',
       privacy: false,
       alertExpanded: false,
+      staleOnly: false,
       expandedPos: new Set(),
       posSort: 'val',
       posMetric: 'unr',
@@ -1159,19 +1306,34 @@
 
       const ytdEl = document.getElementById('kv-ytd');
       ytdEl.textContent = fmtPct(m.ytdPct);
-      ytdEl.className = `mt-0.5 text-sm font-semibold ${m.ytdPct >= 0 ? 'text-up' : 'text-down'}`;
+      ytdEl.className = `text-lg font-bold ${m.ytdPct >= 0 ? 'text-up' : 'text-down'}`;
 
       const cagrEl = document.getElementById('kv-cagr');
       cagrEl.textContent = fmtPct(m.cagrPct);
-      cagrEl.className = `mt-0.5 text-sm font-semibold ${m.cagrPct >= 0 ? 'text-up' : 'text-down'}`;
-
-      const totPnlEl = document.getElementById('kv-total-pnl');
-      totPnlEl.textContent = `${fmtUSD(m.totalPnl, true)} (${fmtPct(m.simpleReturnPct)})`;
-      totPnlEl.className = `privacy-val mt-0.5 text-sm font-semibold ${m.totalPnl >= 0 ? 'text-up' : 'text-down'}`;
+      cagrEl.className = `text-lg font-bold ${m.cagrPct >= 0 ? 'text-up' : 'text-down'}`;
 
       const currDdEl = document.getElementById('kv-curr-dd');
       currDdEl.textContent = fmtPct(m.currDD, false);
-      currDdEl.className = `mt-0.5 text-sm font-semibold ${m.currDD < -0.01 ? 'text-down' : 'text-up'}`;
+      currDdEl.className = `text-lg font-bold ${m.currDD < -0.01 ? 'text-down' : 'text-up'}`;
+      const ytdSubEl = document.getElementById('kv-ytd-sub');
+      if (ytdSubEl) ytdSubEl.textContent = `自 ${new Date().getFullYear()}-01-01`;
+      const ddSubEl = document.getElementById('kv-dd-sub');
+      if (ddSubEl && m.peakDate) ddSubEl.textContent = `高点 ${fmtDate(m.peakDate)}`;
+
+      const spEl = document.getElementById('kv-sp500');
+      if (spEl) {
+        const spList = (appData.sp500Series || []).slice().sort((a, b) => a.d.localeCompare(b.d));
+        const yrPrefix = String(m.cutoffDate || '').slice(0, 4) || String(new Date().getFullYear());
+        const spYtd = spList.filter(x => x.d && x.d.startsWith(yrPrefix) && x.c > 0);
+        if (spYtd.length >= 2) {
+          const spPct = (spYtd[spYtd.length - 1].c / spYtd[0].c - 1) * 100;
+          spEl.textContent = fmtPct(spPct);
+          spEl.className = `text-lg font-bold ${spPct >= 0 ? 'text-up' : 'text-down'}`;
+        } else {
+          spEl.textContent = '--';
+          spEl.className = 'text-lg font-bold text-muted';
+        }
+      }
 
       // Risk Alert Strip
       const alerts = [];
@@ -1216,14 +1378,43 @@
         return Math.abs(b.effVal) - Math.abs(a.effVal);
       });
 
-      let totVal = 0, totUnr = 0;
+      // Stale-price detection: degrades gracefully if quote date field is absent
+      const expectedClose = String(m.cutoffDate || '');
+      const staleSyms = new Set();
+      for (const p of sorted) {
+        const pqd = String(p.qDate || p.quoteDate || p.curDate || '');
+        if (p.ac !== 'OPT' && pqd && expectedClose && pqd < expectedClose) {
+          staleSyms.add(p.sym.trim());
+        }
+      }
+      if (!staleSyms.size) state.staleOnly = false;
+      const stalePillEl = document.getElementById('header-stale-pill');
+      if (stalePillEl) {
+        stalePillEl.classList.toggle('hidden', staleSyms.size === 0);
+        stalePillEl.classList.toggle('active', state.staleOnly);
+        stalePillEl.textContent = state.staleOnly ? '显示全部' : `${staleSyms.size} 只待同步`;
+      }
+
+      const displaySorted = state.staleOnly
+        ? sorted.filter(p => staleSyms.has(p.sym.trim()))
+        : sorted;
+
+      let totVal = 0, totUnr = 0, totCost = 0;
       const desktopRows = [];
       const mobileRows = [];
 
-      for (const p of sorted) {
+      for (const p of displaySorted) {
         totVal += p.effVal;
         totUnr += p.effUnr;
+        totCost += Math.abs(p.val - p.unrPnl);
         const symKey = p.sym.trim();
+        const pqd = String(p.qDate || p.quoteDate || p.curDate || '');
+        const isStale = staleSyms.has(symKey);
+        const staleDateShort = pqd.length >= 8 ? `${pqd.slice(4,6)}-${pqd.slice(6,8)}` : pqd.slice(5);
+        const staleBadgeHtml = isStale ? `<span class="stale-badge">${staleDateShort} 旧价</span>` : '';
+        const optInfo = p.ac === 'OPT' ? parseOptionDisplay(symKey) : null;
+        const displayTitle = optInfo ? optInfo.shortLabel : symKey;
+        const optSideDesc = optInfo ? `${p.qty < 0 ? '卖出' : '买入'}${optInfo.detail}` : '';
         const navWeight = m.latestNav.tot > 0 ? (p.effVal / m.latestNav.tot) * 100 : 0;
         const costTotal = Math.abs(p.val - p.unrPnl);
         const unrPct = costTotal > 0.01 ? (p.effUnr / costTotal) * 100 : 0;
@@ -1232,7 +1423,7 @@
         const srcText = p.src === 'live' ? '实时' : (p.src === 'manual' ? '手动' : (p.qSrc || 'Flex'));
         const srcBadge = p.src === 'live'
           ? `<span class="text-[10px] text-port">实时</span>`
-          : (p.src === 'manual' ? `<span class="text-[10px]" style="color:var(--warn-text)">手动</span>` : `<span class="text-[10px] text-subtle">${srcText}</span>`);
+          : (p.src === 'manual' ? `<span class="text-[10px]" class="text-muted">手动</span>` : `<span class="text-[10px] text-subtle">${srcText}</span>`);
         const hasPosDay = Number.isFinite(p.prevClose) && p.prevClose > 0;
         const posDayUsd = hasPosDay ? (p.effPx - p.prevClose) * p.qty * p.mult : 0;
         const posDayPct = hasPosDay ? (p.effPx / p.prevClose - 1) * 100 : 0;
@@ -1241,17 +1432,20 @@
           ? `<span class="ml-1 text-[10px] ${dayCls}">${fmtPct(posDayPct)}</span>`
           : '';
 
-        let mobileLine2Html = `<div class="mt-0.5 text-[11px] font-medium ${unrCls}">浮盈 <span class="privacy-val">${fmtUSD(p.effUnr, true)}</span> (${fmtPct(unrPct)})</div>`;
-        if (state.posMetric === 'day') {
-          mobileLine2Html = hasPosDay
-            ? `<div class="mt-0.5 text-[11px] font-medium ${dayCls}">当日 <span class="privacy-val">${fmtUSD(posDayUsd, true)}</span> (${fmtPct(posDayPct)})</div>`
-            : `<div class="mt-0.5 text-[11px] text-subtle">当日 --</div>`;
-        }
+        const pnlAmtTxt = state.posMetric === 'day'
+          ? (hasPosDay ? fmtWholeUSD(posDayUsd, true) : '--')
+          : fmtWholeUSD(p.effUnr, true);
+        const pnlCls = state.posMetric === 'day'
+          ? (hasPosDay ? dayCls : 'text-subtle')
+          : unrCls;
+        const pnlLbl = state.posMetric === 'day'
+          ? '当日'
+          : (p.effUnr >= 0 ? '浮盈' : '浮亏');
 
         desktopRows.push(`
           <tr class="row-divider table-row-hover">
             <td class="py-3 pr-3">
-              <div class="flex items-center font-semibold text-main">${symKey}${tag}</div>
+              <div class="flex items-center gap-1.5 font-semibold text-main ${isStale ? 'opacity-70' : ''}">${displayTitle}${p.ac === 'OPT' ? `<span class="rounded px-1 py-0.5 text-[10px] bg-surface-2 text-muted">${optSideDesc}</span>` : ''}${staleBadgeHtml}</div>
               <div class="max-w-[220px] truncate text-[11px] text-subtle">${p.desc}</div>
             </td>
             <td class="px-3 py-3 text-right text-muted">${fmtNum(p.qty, 4)}</td>
@@ -1267,19 +1461,26 @@
         `);
 
         const isExp = state.expandedPos.has(symKey);
+        const leftSub = p.ac === 'OPT'
+          ? `${Math.abs(p.qty)} 张 · ${optSideDesc}`
+          : `${fmtNum(p.qty, 4)} 股 @ ${fmtUSD(p.effPx)}`;
         mobileRows.push(`
-          <div class="py-3" data-pos-sym="${symKey}">
-            <button type="button" class="pos-mobile-toggle flex w-full items-center justify-between gap-3 text-left">
-              <div class="min-w-0">
-                <div class="flex items-center gap-1 font-semibold text-sm text-main">${symKey}${tag}</div>
-                <div class="mt-0.5 text-[11px] text-subtle truncate">${fmtNum(p.qty, 4)}股 · 均价 ${fmtUSD(p.costPx)} · ${navWeight.toFixed(1)}%</div>
-              </div>
-              <div class="shrink-0 text-right">
-                <div class="flex items-baseline justify-end gap-2">
-                  <span class="text-xs text-muted">${fmtUSD(p.effPx)}</span>
-                  <span class="privacy-val text-sm font-semibold text-main">${fmtUSD(p.effVal)}</span>
+          <div class="py-3 ${isStale ? 'pos-stale' : ''}" data-pos-sym="${symKey}">
+            <button type="button" class="pos-mobile-toggle flex w-full items-center justify-between gap-2 text-left">
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="font-semibold text-sm text-main pos-val-muted">${displayTitle}</span>
+                  ${staleBadgeHtml}
                 </div>
-                ${mobileLine2Html}
+                <div class="mt-0.5 text-[11px] text-subtle truncate">${leftSub}</div>
+              </div>
+              <div class="shrink-0 text-right mr-2">
+                <div class="privacy-val text-sm font-semibold text-main pos-val-muted">${fmtUSD(p.effVal)}</div>
+                <div class="text-[10.5px] text-subtle">${p.ac === 'OPT' ? '市值' : navWeight.toFixed(1) + '%'}</div>
+              </div>
+              <div class="shrink-0 text-right min-w-[58px]">
+                <div class="privacy-val text-sm font-semibold ${pnlCls}">${pnlAmtTxt}</div>
+                <div class="text-[10px] text-subtle">${pnlLbl}</div>
               </div>
             </button>
             <div class="${isExp ? '' : 'hidden'} mt-2 rounded-lg px-3 py-2 text-[11px] bg-surface-2 text-muted space-y-1">
@@ -1305,11 +1506,60 @@
       });
 
       document.getElementById('pos-summary-line').textContent = `持仓净市值 ${fmtUSD(totVal)} · 未实现总盈亏 ${fmtUSD(totUnr, true)}`;
+      const unrTotalLine = document.getElementById('pos-unr-total-line');
+      if (unrTotalLine) {
+        const unrTotalPct = totCost > 0.01 ? (totUnr / totCost) * 100 : 0;
+        const unrTotalCls = totUnr >= 0 ? 'text-up' : 'text-down';
+        unrTotalLine.innerHTML = `浮盈合计 <span class="privacy-val font-semibold ${unrTotalCls}">${fmtUSD(totUnr, true)} (${fmtPct(unrTotalPct)})</span>`;
+      }
+      renderRecentTrades();
+      renderNextEvent();
       const resetBtn = document.getElementById('btn-reset-data');
       resetBtn.classList.toggle('hidden', !isCustomData);
       resetBtn.classList.toggle('md:inline-flex', isCustomData);
       document.getElementById('m-btn-reset').classList.toggle('hidden', !isCustomData);
       document.getElementById('m-btn-reset').classList.toggle('flex', isCustomData);
+    }
+
+    function renderRecentTrades() {
+      const container = document.getElementById('recent-trades-list');
+      if (!container) return;
+      const trades = (appData.ledger || [])
+        .filter(r => r && (r.code === 'BUY' || r.code === 'SELL'))
+        .slice()
+        .sort((a, b) => String(b.d || '').localeCompare(String(a.d || '')))
+        .slice(0, 5);
+      if (!trades.length) {
+        container.innerHTML = `<div class="py-4 text-xs text-subtle">暂无最近交易记录</div>`;
+        return;
+      }
+      container.innerHTML = trades.map(t => {
+        const dStr = fmtDate(t.d);
+        const mmdd = dStr.length >= 10 ? dStr.slice(5) : dStr;
+        const act = t.code === 'BUY' ? '买入' : '卖出';
+        const sym = String(t.sym || '').trim();
+        const isOpt = sym.length > 10 && /\d{6}[CP]\d{8}/.test(sym);
+        const label = isOpt ? parseOptionDisplay(sym).shortLabel : sym;
+        const unit = isOpt ? '张' : '股';
+        const qtyStr = fmtNum(Math.abs(t.qty || 0), 4);
+        const pxStr = Number.isFinite(t.px) && t.px > 0 ? fmtUSD(t.px) : '--';
+        return `
+          <div class="recent-row">
+            <span class="text-xs text-subtle">${mmdd}</span>
+            <span class="font-semibold text-main truncate">${act} ${label}</span>
+            <span class="privacy-val text-xs text-muted whitespace-nowrap">${qtyStr} ${unit} @ ${pxStr}</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderNextEvent() {
+      const tEl = document.getElementById('event-card-title');
+      const dEl = document.getElementById('event-card-date');
+      const bEl = document.getElementById('event-card-body');
+      if (tEl) tEl.textContent = NEXT_EVENT_CONFIG.title;
+      if (dEl) dEl.textContent = NEXT_EVENT_CONFIG.dateLabel;
+      if (bEl) bEl.textContent = NEXT_EVENT_CONFIG.body;
     }
 
     function renderReturns() {
@@ -2114,6 +2364,8 @@
       });
 
       // Top Icon Controls
+      const stalePillBtn = document.getElementById('header-stale-pill');
+      if (stalePillBtn) stalePillBtn.addEventListener('click', () => { state.staleOnly = !state.staleOnly; renderToday(); });
       document.getElementById('btn-privacy').addEventListener('click', () => {
         state.privacy = !state.privacy; applyPreferences();
         showToast(state.privacy ? '隐私模式已开启' : '隐私模式已关闭', state.privacy ? '绝对金额已模糊隐藏' : '已恢复显示全部金额');

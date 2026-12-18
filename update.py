@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """
-Daily IBKR Overview Updater
-- Optionally fetches the latest Flex CSV via IBKR Flex Web Service v3 when
-  IBKR_FLEX_TOKEN and IBKR_FLEX_QUERY_ID are set in environment / GitHub Secrets.
-- Fetches official regular-session closing prices (never pre-market or after-hours)
-  for STK holdings using:
-  1) Nasdaq official historical daily close API (/historical)
-  2) Nasdaq quote /info (using secondaryData during Pre-Market / After-Hours)
-  3) Yahoo Finance daily history(period="5d") + fast_info.previous_close guard
-- Recalculates NAV, daily change, TWR, and position valuations, and injects the
-  updated dataset into index.html from template.html.
+Daily IBKR Overview Updater (v10)
+- Two-run architecture (unified CLI, no extra workflow flags needed):
+  * Early run (e.g., 07:07 Beijing / 18:07 EST): IBKR Flex not yet settled for the
+    latest trading day, so one single batched yf.download() fetches official
+    regular-session closing prices for all open STK/ETF holdings + closed stocks.
+  * Late run (e.g., 10:07 Beijing / 21:07 EST): IBKR Flex covers expected_dt, so
+    Flex is the SOLE authoritative source for all open holdings (stocks, ETFs,
+    options), NAV, and daily PnL. Batch yf.download() updates only closed stocks.
+- Strictly official regular-session closing prices only (16:05 ET cutoff in
+  America/New_York; never leaks intraday, pre-market, or after-hours quotes).
+- Preserves semantic-section merging, header alignment, dual OpenPositions dedup,
+  backups/flex-YYYYMMDD.csv archiving, and ndcdyn Flex Web Service v3 endpoints.
 """
 
 import argparse
@@ -525,6 +527,8 @@ def parse_ibkr_csv(csv_path: str) -> dict:
                     "costPx": num(r.get("CostBasisPrice")),
                     "val": num(r.get("PositionValue")),
                     "unrPnl": num(r.get("FifoPnlUnrealized")),
+                    "qDate": r.get("ReportDate") or max_pos_date,
+                    "qSrc": "Flex",
                 })
 
     realized_by_sym = [
@@ -702,92 +706,177 @@ def fetch_nasdaq_close(sym: str, need_prev_close: bool = True):
     return stale_fallback
 
 
-def fetch_yahoo_close(sym: str):
-    """Fetch official completed regular-session close via yfinance history + previous_close guard."""
-    try:
-        import yfinance as yf
-    except ImportError:
+def _extract_closes_from_df(df, expected_dt: str):
+    """Extract (close, prev_close, quote_date) from a yfinance OHLCV DataFrame, strictly <= expected_dt in NY_TZ."""
+    if df is None or getattr(df, "empty", True):
+        return None
+    if "Close" not in df.columns:
+        return None
+    closes = df["Close"]
+    # If DataFrame slice accidentally returned a DataFrame (multi-col), squeeze first col
+    if getattr(closes, "ndim", 1) > 1:
+        closes = closes.iloc[:, 0]
+    closes = closes.dropna()
+    if closes.empty:
         return None
 
-    ticker = yf.Ticker(sym)
-    now_ny = datetime.datetime.now(NY_TZ)
-    expected_close_dt = last_completed_us_trading_date(now_ny)
-
-    hist_px, hist_prev, hist_dt = None, None, ""
+    # Normalize index to America/New_York date string YYYYMMDD
+    idx = closes.index
     try:
-        hist = ticker.history(period="5d", auto_adjust=False)
-        if hist is not None and not hist.empty:
-            closes = hist["Close"].dropna()
-            # Strictly keep only completed trading dates <= expected_close_dt (in ET)
-            closes = closes[closes.index.strftime("%Y%m%d") <= expected_close_dt]
-            if len(closes) > 0:
-                hist_px = float(closes.iloc[-1])
-                hist_prev = float(closes.iloc[-2]) if len(closes) >= 2 else None
-                hist_dt = closes.index[-1].strftime("%Y%m%d")
-    except Exception:
-        pass
-
-    # If history already has the latest completed trading day, use it directly
-    if hist_px and hist_px > 0 and hist_dt >= expected_close_dt:
-        return {
-            "price": round(hist_px, 4),
-            "prevClose": round(hist_prev, 4) if hist_prev and hist_prev > 0 else None,
-            "quoteDate": hist_dt,
-            "source": "yfinance-Close",
-        }
-
-    # Otherwise check fast_info: before 16:00 ET (or weekends), previous_close is the last completed regular close
-    try:
-        fi = ticker.fast_info
-        if now_ny.weekday() < 5 and now_ny.hour < 16:
-            px = fi.get("previous_close")
+        if getattr(idx, "tz", None) is not None:
+            idx_ny = idx.tz_convert(NY_TZ)
         else:
-            px = fi.get("regular_market_price") or fi.get("previous_close")
-        if px and float(px) > 0:
-            return {
-                "price": round(float(px), 4),
-                "prevClose": round(hist_px, 4) if hist_px and hist_px > 0 else None,
-                "quoteDate": expected_close_dt,
-                "source": "yfinance-Close",
-            }
+            idx_ny = idx
+        date_strs = idx_ny.strftime("%Y%m%d")
     except Exception:
-        pass
+        date_strs = [str(x)[:10].replace("-", "") for x in idx]
 
-    if hist_px and hist_px > 0:
-        return {
-            "price": round(hist_px, 4),
-            "prevClose": round(hist_prev, 4) if hist_prev and hist_prev > 0 else None,
-            "quoteDate": hist_dt,
-            "source": "yfinance-Close",
-        }
-    return None
+    valid = []
+    for dt_s, val in zip(date_strs, closes.tolist()):
+        try:
+            fval = float(val)
+        except (TypeError, ValueError):
+            continue
+        if fval > 0 and dt_s <= expected_dt:
+            valid.append((dt_s, fval))
+
+    if not valid:
+        return None
+
+    valid.sort(key=lambda x: x[0])
+    # Deduplicate same date keeping last
+    dedup = []
+    for dt_s, fval in valid:
+        if dedup and dedup[-1][0] == dt_s:
+            dedup[-1] = (dt_s, fval)
+        else:
+            dedup.append((dt_s, fval))
+
+    quote_date, close_px = dedup[-1]
+    prev_px = dedup[-2][1] if len(dedup) >= 2 else None
+    return {
+        "price": round(close_px, 4),
+        "prevClose": round(prev_px, 4) if prev_px and prev_px > 0 else None,
+        "quoteDate": quote_date,
+        "source": "yfinance-Close",
+    }
 
 
-def _fetch_one_quote(sym: str, expected_dt: str, need_prev_close: bool = True, retries: int = 2):
-    best_q = None
-    for attempt in range(retries + 1):
-        q = fetch_nasdaq_close(sym, need_prev_close=need_prev_close)
-        if not q or q.get("quoteDate", "") < expected_dt or (need_prev_close and not q.get("prevClose")):
-            yq = fetch_yahoo_close(sym)
-            if yq and yq.get("quoteDate", "") <= expected_dt:
-                if not q or q.get("quoteDate", "") > expected_dt:
-                    q = yq
-                elif yq.get("quoteDate", "") > q.get("quoteDate", ""):
-                    q = yq
-                elif yq.get("quoteDate", "") == q.get("quoteDate", "") and not q.get("prevClose") and yq.get("prevClose"):
-                    q["prevClose"] = yq["prevClose"]
-        if q and q.get("quoteDate", "") <= expected_dt:
-            if not best_q or q.get("quoteDate", "") > best_q.get("quoteDate", ""):
-                best_q = q
-            elif q.get("quoteDate", "") == best_q.get("quoteDate", "") and not best_q.get("prevClose") and q.get("prevClose"):
-                best_q["prevClose"] = q["prevClose"]
-        is_complete = best_q and best_q.get("quoteDate", "") == expected_dt and (not need_prev_close or bool(best_q.get("prevClose")))
-        if is_complete:
-            return best_q
-        if attempt < retries:
-            time.sleep(1.0)
-    return best_q
+def fetch_yahoo_close(sym: str, expected_dt: str | None = None):
+    """Fetch official completed regular-session close for one symbol via yfinance history (strictly <= expected_dt)."""
+    try:
+        import yfinance as yf
+    except ImportError as exc:
+        print(f"Warning: yfinance not available for {sym}: {exc}")
+        return None
 
+    now_ny = datetime.datetime.now(NY_TZ)
+    expected_close_dt = expected_dt or last_completed_us_trading_date(now_ny)
+    try:
+        hist = yf.Ticker(sym).history(period="10d", auto_adjust=False)
+        return _extract_closes_from_df(hist, expected_close_dt)
+    except Exception as exc:
+        print(f"Warning: yfinance retry failed for {sym}: {exc}")
+        return None
+
+
+def fetch_yahoo_batch_closes(symbols: list, expected_dt: str | None = None) -> dict:
+    """
+    Fetch official completed regular-session closes for all symbols in ONE batched yf.download() call.
+    For any ticker missing expected_dt in the batch result, perform ONE targeted retry with 1s backoff.
+    Never silently swallows exceptions; logs explicit STALE warnings if any ticker lags behind expected_dt.
+    """
+    clean_syms = sorted(set(s.strip() for s in symbols if s and s.strip()))
+    if not clean_syms:
+        return {}
+
+    now_ny = datetime.datetime.now(NY_TZ)
+    expected_close_dt = expected_dt or last_completed_us_trading_date(now_ny)
+
+    try:
+        import yfinance as yf
+    except ImportError as exc:
+        print(f"Warning: yfinance not available for batch download: {exc}")
+        return {}
+
+    print(f"Batch downloading official closes via yf.download() for {len(clean_syms)} symbols (cutoff <= {expected_close_dt})...")
+    t0 = time.time()
+    results = {}
+    batch_df = None
+    try:
+        batch_df = yf.download(
+            tickers=clean_syms if len(clean_syms) > 1 else clean_syms[0],
+            period="10d",
+            interval="1d",
+            auto_adjust=False,
+            threads=False,
+            progress=False,
+            group_by="ticker",
+        )
+    except Exception as exc:
+        print(f"Warning: yf.download() batch request failed ({exc}); will try targeted per-symbol fetch.")
+
+    if batch_df is not None and not getattr(batch_df, "empty", True):
+        cols = getattr(batch_df, "columns", None)
+        is_multi = hasattr(cols, "nlevels") and cols.nlevels >= 2
+        for sym in clean_syms:
+            sub_df = None
+            try:
+                if not is_multi:
+                    if len(clean_syms) == 1:
+                        sub_df = batch_df
+                else:
+                    lvl0 = set(cols.get_level_values(0))
+                    lvl1 = set(cols.get_level_values(1))
+                    if sym in lvl0:
+                        sub_df = batch_df[sym]
+                    elif sym in lvl1:
+                        sub_df = batch_df.xs(sym, axis=1, level=1)
+                q = _extract_closes_from_df(sub_df, expected_close_dt)
+                if q:
+                    results[sym] = q
+            except Exception as exc:
+                print(f"Warning: failed parsing batch bar for {sym}: {exc}")
+
+    elapsed = time.time() - t0
+    fresh_cnt = sum(1 for q in results.values() if q.get("quoteDate") == expected_close_dt)
+    print(f"Batch yf.download() finished in {elapsed:.1f}s: {fresh_cnt}/{len(clean_syms)} fresh ({expected_close_dt}), {len(results)}/{len(clean_syms)} total.")
+
+    # Targeted single retry ONLY for tickers missing from batch or lagging behind expected_close_dt
+    retry_syms = [
+        sym for sym in clean_syms
+        if sym not in results or results[sym].get("quoteDate", "") < expected_close_dt
+    ]
+    if retry_syms:
+        print(f"Performing single targeted retry for {len(retry_syms)} missing/stale symbols: {', '.join(retry_syms)}")
+        for idx, sym in enumerate(retry_syms):
+            if idx > 0:
+                time.sleep(1.0)
+            else:
+                time.sleep(1.0)
+            rq = fetch_yahoo_close(sym, expected_dt=expected_close_dt)
+            if rq and rq.get("quoteDate", "") <= expected_close_dt:
+                prev = results.get(sym)
+                if not prev or rq["quoteDate"] > prev["quoteDate"]:
+                    results[sym] = rq
+                elif rq["quoteDate"] == prev["quoteDate"] and not prev.get("prevClose") and rq.get("prevClose"):
+                    prev["prevClose"] = rq["prevClose"]
+
+    # Explicit STALE warnings (never silently mask lagged prices)
+    stale_list = []
+    missing_list = []
+    for sym in clean_syms:
+        q = results.get(sym)
+        if not q:
+            missing_list.append(sym)
+        elif q.get("quoteDate", "") < expected_close_dt:
+            stale_list.append(f"{sym}({q['quoteDate']})")
+    if stale_list:
+        print(f"WARNING [STALE]: lagging behind {expected_close_dt}: {', '.join(stale_list)}")
+    if missing_list:
+        print(f"WARNING [MISSING]: no regular close available: {', '.join(missing_list)}")
+
+    return results
 
 
 def parse_occ_option_symbol(sym: str):
@@ -805,7 +894,7 @@ def parse_occ_option_symbol(sym: str):
 
 
 def fetch_option_close(sym: str):
-    """Fetch latest option price via yfinance option_chain (lastPrice or bid/ask mid)."""
+    """Fetch latest option price via yfinance option_chain (lastPrice or bid/ask mid). Never called during regular session."""
     parsed = parse_occ_option_symbol(sym)
     if not parsed:
         return None
@@ -832,43 +921,38 @@ def fetch_option_close(sym: str):
             "quoteDate": last_completed_us_trading_date(),
             "source": "yfinance-Opt",
         }
-    except Exception:
+    except Exception as exc:
+        print(f"Warning: yfinance option fetch failed for {sym}: {exc}")
         return None
 
 
-def fetch_market_quotes(positions: list, flex_date: str = '') -> dict:
-    """Fetch official regular-session closing prices concurrently (Nasdaq first, Yahoo fallback)."""
+def fetch_market_quotes(positions: list, flex_date: str = "", preloaded_batch: dict | None = None) -> dict:
+    """
+    Fetch official regular-session closing prices for open holdings ONLY when IBKR Flex
+    does not yet cover expected_dt. Once flex_date >= expected_dt, Flex is authoritative.
+    """
     stk_syms = sorted(set(p["sym"].strip() for p in positions if p.get("ac") == "STK" and p.get("sym")))
     opt_syms = sorted(set(p["sym"].strip() for p in positions if p.get("ac") == "OPT" and p.get("sym")))
     if not stk_syms and not opt_syms:
         return {}
 
-    print(f"Fetching official regular-session closing prices concurrently for {len(stk_syms)} holdings: {', '.join(stk_syms)}")
     expected_dt = last_completed_us_trading_date()
+    if flex_date and flex_date >= expected_dt:
+        print(f"Flex ({flex_date}) covers expected trading day ({expected_dt}); using official Flex valuation for ALL open holdings (skipping third-party overrides).")
+        return {}
+
     quotes = {}
-    with ThreadPoolExecutor(max_workers=min(5, len(stk_syms))) as pool:
-        fut_map = {pool.submit(_fetch_one_quote, sym, expected_dt, True): sym for sym in stk_syms}
-        for fut in as_completed(fut_map):
-            sym = fut_map[fut]
-            try:
-                q = fut.result()
-            except Exception:
-                q = None
-            if q:
-                quotes[sym] = q
+    batch = preloaded_batch if preloaded_batch is not None else fetch_yahoo_batch_closes(stk_syms, expected_dt=expected_dt)
     for sym in stk_syms:
-        q = quotes.get(sym)
+        q = batch.get(sym)
         if q:
-            print(f"  {sym}: ${q['price']:.2f} (closeDate={q['quoteDate']}, src={q['source']})")
+            quotes[sym] = q
+            flag = " [STALE]" if q.get("quoteDate", "") < expected_dt else ""
+            print(f"  {sym}: ${q['price']:.2f} (closeDate={q['quoteDate']}, prev={q.get('prevClose')}, src={q['source']}){flag}")
         else:
             print(f"  {sym}: no regular close available (keeping Flex valuation)")
-    flex_latest_dt = max((p.get("flexDate", "") for p in positions if p.get("flexDate")), default="")
-    if not flex_latest_dt and opt_syms:
-        # Caller can pass flex_date via payload if needed; default conservative: skip live intraday option quotes
-        pass
-    if flex_date and flex_date >= expected_dt:
-        print(f"  OPT: Flex valuation ({flex_date}) is already up to date; keeping official Flex option closing price.")
-    elif is_us_regular_session_open():
+
+    if is_us_regular_session_open():
         print("  OPT: US regular session is open; keeping official Flex closing valuation (no live intraday option quotes).")
     else:
         for sym in opt_syms:
@@ -885,8 +969,10 @@ def fetch_sp500_history(start_ymd: str, end_ymd: str) -> list:
     """Fetch S&P 500 (^GSPC via Yahoo, SPY fallback via Nasdaq) regular closes over [start_ymd, end_ymd]."""
     if not start_ymd or not end_ymd:
         return []
+    expected_dt = last_completed_us_trading_date()
+    eff_end = min(end_ymd, expected_dt)
     start_dt = f"{start_ymd[:4]}-{start_ymd[4:6]}-{start_ymd[6:8]}"
-    end_dt_obj = datetime.datetime.strptime(end_ymd, "%Y%m%d").date() + datetime.timedelta(days=2)
+    end_dt_obj = datetime.datetime.strptime(eff_end, "%Y%m%d").date() + datetime.timedelta(days=2)
     end_dt = end_dt_obj.strftime("%Y-%m-%d")
 
     try:
@@ -894,11 +980,13 @@ def fetch_sp500_history(start_ymd: str, end_ymd: str) -> list:
         hist = yf.Ticker("^GSPC").history(start=start_dt, end=end_dt, auto_adjust=False)
         if hist is not None and not hist.empty:
             closes = hist["Close"].dropna()
-            now_ny = datetime.datetime.now(NY_TZ)
-            today_ny = now_ny.strftime("%Y%m%d")
-            if now_ny.weekday() < 5 and now_ny.hour < 16:
-                closes = closes[closes.index.strftime("%Y%m%d") < today_ny]
-            out = [{"d": idx.strftime("%Y%m%d"), "c": round(float(val), 2)} for idx, val in closes.items() if float(val) > 0]
+            idx = closes.index
+            idx_ny = idx.tz_convert(NY_TZ) if getattr(idx, "tz", None) is not None else idx
+            out = []
+            for dt_obj, val in zip(idx_ny, closes.tolist()):
+                d_s = dt_obj.strftime("%Y%m%d")
+                if float(val) > 0 and d_s <= expected_dt:
+                    out.append({"d": d_s, "c": round(float(val), 2)})
             if out:
                 print(f"Fetched S&P 500 (^GSPC) history: {len(out)} days ({out[0]['d']}..{out[-1]['d']})")
                 return out
@@ -916,40 +1004,43 @@ def fetch_sp500_history(start_ymd: str, end_ymd: str) -> list:
         for r in reversed(rows):
             d_str = parse_nasdaq_date(r.get("date") or "")
             c_px = parse_price_str(r.get("close"))
-            if d_str and c_px:
+            if d_str and c_px and d_str <= expected_dt:
                 out.append({"d": d_str, "c": round(c_px, 2)})
         if out:
             print(f"Fetched SPY (Nasdaq fallback) history: {len(out)} days")
             return out
-    except Exception:
-        pass
+    except Exception as exc:
+        print(f"Warning: SPY Nasdaq fallback failed ({exc})")
     return []
 
 
-def fetch_closed_exit_quotes(closed_exits: list, max_items: int | None = None) -> None:
-    """Populate latest regular closing prices concurrently for all closed stock positions."""
+def fetch_closed_exit_quotes(closed_exits: list, max_items: int | None = None, preloaded_batch: dict | None = None) -> None:
+    """Populate latest official regular closing prices for all closed stock positions via batch yf.download()."""
     targets = closed_exits[:max_items] if max_items else closed_exits
     if not targets:
         return
-    print(f"Fetching latest regular closes concurrently for {len(targets)} closed symbols...")
     expected_dt = last_completed_us_trading_date()
-    ok, missing = 0, []
-    with ThreadPoolExecutor(max_workers=min(5, len(targets))) as pool:
-        fut_map = {pool.submit(_fetch_one_quote, item["sym"], expected_dt, False): item for item in targets}
-        for fut in as_completed(fut_map):
-            item = fut_map[fut]
-            try:
-                q = fut.result()
-            except Exception:
-                q = None
-            if q:
-                item["curPx"] = q["price"]
-                item["curDate"] = q["quoteDate"]
-                ok += 1
-            else:
-                missing.append(item["sym"])
+    syms = [item["sym"].strip() for item in targets if item.get("sym")]
+    batch = preloaded_batch if preloaded_batch is not None else fetch_yahoo_batch_closes(syms, expected_dt=expected_dt)
+    ok, missing, stale = 0, [], []
+    for item in targets:
+        sym = (item.get("sym") or "").strip()
+        q = batch.get(sym)
+        if q:
+            item["curPx"] = q["price"]
+            item["curDate"] = q["quoteDate"]
+            ok += 1
+            if q.get("quoteDate", "") < expected_dt:
+                stale.append(f"{sym}({q['quoteDate']})")
+        else:
+            missing.append(sym)
     missing.sort()
-    print(f"Closed symbols quotes: {ok}/{len(targets)} fetched" + (f"; unavailable: {', '.join(missing)}" if missing else ""))
+    stale.sort()
+    print(
+        f"Closed symbols quotes: {ok}/{len(targets)} fetched"
+        + (f"; stale: {', '.join(stale)}" if stale else "")
+        + (f"; unavailable: {', '.join(missing)}" if missing else "")
+    )
 
 
 def apply_quotes_to_payload(payload: dict, quotes: dict) -> dict:
@@ -985,6 +1076,7 @@ def apply_quotes_to_payload(payload: dict, quotes: dict) -> dict:
             p["val"] = eff_val
             p["unrPnl"] = round(p["unrPnl"] + delta, 4)
             p["qSrc"] = q["source"]
+            p["qDate"] = q.get("quoteDate") or flex_latest["d"]
             sources_used.add(q["source"])
             if q.get("quoteDate") and q["quoteDate"] > latest_q_date:
                 latest_q_date = q["quoteDate"]
@@ -1063,9 +1155,27 @@ def main():
 
     payload = parse_ibkr_csv(CSV_PATH)
     if not args.offline:
-        quotes = fetch_market_quotes(payload.get("positions", []), flex_date=payload.get("flexDate", ""))
-        payload = apply_quotes_to_payload(payload, quotes)
-        fetch_closed_exit_quotes(payload.get("closedExits", []))
+        expected_dt = last_completed_us_trading_date()
+        flex_dt = payload.get("flexDate", "")
+        positions = payload.get("positions", [])
+        closed_exits = payload.get("closedExits", [])
+
+        closed_syms = [item["sym"].strip() for item in closed_exits if item.get("sym")]
+        if flex_dt and flex_dt >= expected_dt:
+            # Late run: IBKR Flex is authoritative for all open holdings, options, NAV, and PnL
+            print(f"IBKR Flex ({flex_dt}) is up to date (>= {expected_dt}); keeping official Flex data for holdings/options/NAV/PnL.")
+            batch_quotes = fetch_yahoo_batch_closes(closed_syms, expected_dt=expected_dt) if closed_syms else {}
+            payload["quoteSource"] = "Flex"
+            payload["lastUpdatedUtc"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+            fetch_closed_exit_quotes(closed_exits, preloaded_batch=batch_quotes)
+        else:
+            # Early run (before Flex settles): ONE batched yf.download() for open STK/ETF + closed symbols
+            open_stk_syms = [p["sym"].strip() for p in positions if p.get("ac") == "STK" and p.get("sym")]
+            batch_quotes = fetch_yahoo_batch_closes(open_stk_syms + closed_syms, expected_dt=expected_dt)
+            quotes = fetch_market_quotes(positions, flex_date=flex_dt, preloaded_batch=batch_quotes)
+            payload = apply_quotes_to_payload(payload, quotes)
+            fetch_closed_exit_quotes(closed_exits, preloaded_batch=batch_quotes)
+
         nav_s = payload.get("navSeries", [])
         if nav_s:
             payload["sp500Series"] = fetch_sp500_history(nav_s[0]["d"], payload.get("cutoffDate") or nav_s[-1]["d"])
