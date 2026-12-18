@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>IBKR 投资总览 · U17208951</title>
+  <title>投资汇总 · IBKR</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
@@ -14,7 +14,7 @@
       --surface-2: rgba(255, 255, 255, 0.07);
       --hairline: rgba(255, 255, 255, 0.07);
       --hairline-strong: rgba(255, 255, 255, 0.18);
-      --row-divider: rgba(255, 255, 255, 0.035);
+      --row-divider: rgba(255, 255, 255, 0.06);
       --text: #FFFFFF;
       --muted: #8E8E93;
       --subtle: #6E6E73;
@@ -387,65 +387,46 @@
 
   <div class="wrap">
     <!-- Top Header (Clean 1-line bar) -->
-    <header class="relative flex items-center justify-between gap-3 pb-3 hairline-b md:pb-3.5">
-      <div class="flex min-w-0 items-center gap-2.5">
-        <h1 class="truncate text-base font-semibold tracking-tight text-main sm:text-lg">IBKR 总览</h1>
-        <span id="header-date-pill" class="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums bg-surface-2 text-muted hairline-box">
-          <span id="quote-status-dot" class="h-1.5 w-1.5 rounded-full" style="background: var(--muted);"></span>
-          <span id="header-date-text">12-10 收盘</span>
-        </span>
-        <button id="header-stale-pill" type="button" class="sync-pill hidden tabular-nums" title="筛选旧价标的"></button>
-      </div>
+    <header class="relative flex items-center justify-center pb-3 pt-1">
+      <h1 class="text-[17px] font-semibold tracking-tight text-main">投资汇总</h1>
 
-      <!-- Actions: Privacy + More on mobile; full actions on md+ -->
-      <div class="flex shrink-0 items-center gap-1.5 sm:gap-2">
-        <button id="btn-reset-data" type="button" class="hidden md:hidden items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-muted hairline-box bg-surface hover:text-main">
-          <i data-lucide="rotate-ccw" class="h-3.5 w-3.5"></i>
-          <span>恢复默认</span>
-        </button>
+      <!-- Keep required hidden/menu hook elements so existing JS bindings never break -->
+      <span id="header-date-pill" class="hidden"><span id="quote-status-dot"></span><span id="header-date-text"></span></span>
+      <button id="header-stale-pill" type="button" class="hidden"></button>
+      <button id="btn-reset-data" type="button" class="hidden"></button>
+      <button id="btn-refresh-quotes" type="button" class="hidden"><i id="refresh-icon"></i><span id="refresh-label"></span></button>
+      <button id="btn-open-quote-config" type="button" class="hidden"></button>
+      <button id="btn-open-import" type="button" class="hidden"></button>
+      <button id="btn-privacy" type="button" class="hidden"></button>
+      <button id="btn-theme" type="button" class="hidden"></button>
+      <button id="btn-settings" type="button" class="hidden"></button>
 
-        <!-- Desktop Action Buttons -->
-        <div class="hidden md:flex items-center gap-2">
-          <button id="btn-refresh-quotes" type="button" class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-main hairline-box bg-surface-2 hover:opacity-90 transition">
-            <i id="refresh-icon" data-lucide="refresh-cw" class="h-3.5 w-3.5" style="color: var(--port);"></i>
-            <span id="refresh-label">刷新行情</span>
-          </button>
-          <button id="btn-open-quote-config" type="button" class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-muted hairline-box bg-surface hover:text-main transition">
-            <i data-lucide="radio" class="h-3.5 w-3.5"></i>
-            <span>行情源</span>
-          </button>
-          <button id="btn-open-import" type="button" class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-muted hairline-box bg-surface hover:text-main transition">
-            <i data-lucide="upload" class="h-3.5 w-3.5"></i>
-            <span>导入 CSV</span>
-          </button>
-        </div>
+      <!-- Single clean circular frosted ··· button on right -->
+      <button id="btn-mobile-menu" type="button" class="icon-btn absolute right-0 top-1/2 -translate-y-1/2" title="更多功能" aria-label="更多功能">
+        <i data-lucide="more-horizontal" class="h-4 w-4"></i>
+      </button>
 
-        <!-- Privacy Toggle (Always visible) -->
-        <button id="btn-privacy" type="button" class="icon-btn" title="隐私模式（隐藏绝对金额）">
-          <i data-lucide="eye" class="h-4 w-4"></i>
-        </button>
-
-        <!-- Desktop Theme & Settings -->
-        <button id="btn-theme" type="button" class="icon-btn hidden md:inline-flex" title="切换深色 / 浅色主题">
-          <i data-lucide="contrast" class="h-4 w-4"></i>
-        </button>
-        <button id="btn-settings" type="button" class="icon-btn hidden md:inline-flex" title="偏好设置">
-          <i data-lucide="settings" class="h-4 w-4"></i>
-        </button>
-
-        <!-- Mobile Overflow Menu Button -->
-        <button id="btn-mobile-menu" type="button" class="icon-btn md:hidden" title="更多功能">
-          <i data-lucide="more-horizontal" class="h-4 w-4"></i>
-        </button>
-      </div>
-
-      <!-- Mobile Popover Menu (Liquid Glass Popover, zero overlap) -->
-      <div id="mobile-menu-popover" class="glass-popover absolute right-0 top-12 z-50 hidden w-64 max-w-[calc(100vw-24px)] flex-col gap-0.5 p-2 md:hidden">
+      <!-- Liquid Glass Popover Menu (tucks Dark/Light, Privacy, Sync Status, Refresh) -->
+      <div id="mobile-menu-popover" class="glass-popover absolute right-0 top-11 z-50 hidden w-64 max-w-[calc(100vw-24px)] flex-col gap-0.5 p-2">
         <div class="px-2.5 py-2 text-[11px] text-subtle tabular-nums hairline-b mb-1 space-y-1">
-          <div id="m-account-meta" class="font-semibold text-main truncate">U17208951 · Motley</div>
+          <div id="m-account-meta" class="font-semibold text-main truncate">IBKR · U****8951</div>
           <div id="quote-status-text" class="truncate">估值: Flex 收盘价</div>
-          <div>底账: <span id="cutoff-date-text">2026-12-10</span></div>
+          <div id="m-stale-notice" class="hidden text-muted"></div>
+          <div>底账: <span id="cutoff-date-text">2026-12-17</span></div>
         </div>
+        <button id="m-btn-privacy" type="button" class="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs text-muted hover:bg-surface-2 hover:text-main">
+          <span class="inline-flex items-center gap-2.5"><i data-lucide="eye" class="h-3.5 w-3.5 shrink-0"></i>隐私模式</span>
+          <span id="m-privacy-label" class="shrink-0 text-[11px] text-subtle">关</span>
+        </button>
+        <button id="m-btn-theme" type="button" class="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs text-muted hover:bg-surface-2 hover:text-main">
+          <span class="inline-flex items-center gap-2.5"><i data-lucide="contrast" class="h-3.5 w-3.5 shrink-0"></i>深色 / 浅色主题</span>
+          <span id="m-theme-label" class="shrink-0 text-[11px] text-subtle">深色</span>
+        </button>
+        <button id="m-btn-settings" type="button" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs text-muted hover:bg-surface-2 hover:text-main">
+          <i data-lucide="settings" class="h-3.5 w-3.5 shrink-0"></i>
+          <span>涨跌配色与偏好设置</span>
+        </button>
+        <div class="my-1 hairline-t"></div>
         <button id="m-btn-refresh" type="button" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-main hover:bg-surface-2">
           <i data-lucide="refresh-cw" class="h-3.5 w-3.5 shrink-0" style="color: var(--port);"></i>
           <span>刷新实时行情</span>
@@ -462,15 +443,6 @@
           <i data-lucide="rotate-ccw" class="h-3.5 w-3.5 shrink-0"></i>
           <span>恢复默认底账</span>
         </button>
-        <div class="my-1 hairline-t"></div>
-        <button id="m-btn-theme" type="button" class="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs text-muted hover:bg-surface-2 hover:text-main">
-          <span class="inline-flex items-center gap-2.5"><i data-lucide="contrast" class="h-3.5 w-3.5 shrink-0"></i>深色 / 浅色主题</span>
-          <span id="m-theme-label" class="shrink-0 text-[11px] text-subtle">深色</span>
-        </button>
-        <button id="m-btn-settings" type="button" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs text-muted hover:bg-surface-2 hover:text-main">
-          <i data-lucide="settings" class="h-3.5 w-3.5 shrink-0"></i>
-          <span>涨跌配色与偏好设置</span>
-        </button>
       </div>
     </header>
 
@@ -478,26 +450,34 @@
     <section id="view-today" class="mt-5 space-y-6 md:mt-7 md:space-y-8">
       <!-- Hero KPI: Point 1 (Accent NAV + Day Chg + Open Unr PnL) & Point 2 (2x2 Core Metrics) -->
       <div class="pb-5 hairline-b md:pb-6">
-        <!-- Block 1: Primary NAV Focus (Large Accent NAV + Balanced Right-Side PnL Stack) -->
-        <div class="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-          <div>
-            <div class="flex items-center gap-2 text-xs text-subtle">
-              <span id="hero-nav-title">最新净资产 (NAV · USD)</span>
-              <span id="hero-live-pill" class="hidden rounded px-1.5 py-0.5 text-[10px] font-semibold" style="background: var(--port-fill); color: var(--port);">实时行情</span>
-            </div>
-            <div id="hero-nav" class="mt-1 privacy-val tabular-nums text-5xl font-bold tracking-tight text-port sm:text-6xl">$26,889.96</div>
+        <!-- Sub-header: IBKR · U****8951 | 估值日 YYYY-MM-DD · 周X -->
+        <div class="mb-4 flex items-center justify-between gap-2 text-[11px] text-subtle tabular-nums">
+          <span id="hero-account-masked">IBKR · U****8951</span>
+          <span id="hero-val-date-weekday">估值日 --</span>
+        </div>
+
+        <!-- Block 1: TOTAL ASSETS · 总资产 -->
+        <div class="space-y-1.5">
+          <div class="flex items-center gap-2">
+            <span id="hero-nav-title" class="text-[10.5px] font-semibold uppercase tracking-widest text-subtle">TOTAL ASSETS · 总资产</span>
+            <span id="hero-live-pill" class="hidden text-[10px] font-medium" style="color: var(--port);">实时</span>
           </div>
-          <div class="space-y-1 text-xs tabular-nums sm:text-sm md:text-right">
-            <div class="flex items-center gap-2 md:justify-end">
-              <span class="text-subtle">当日盈亏</span>
-              <span id="hero-day-chg" class="font-semibold text-down">-$2,065.54 (-7.14%)</span>
-            </div>
-            <div class="flex items-center gap-2 md:justify-end">
-              <span class="text-subtle">当前持仓浮盈</span>
-              <span id="hero-open-unr" class="privacy-val font-semibold text-down">-$5,045.96 (-10.73%)</span>
-            </div>
-            <div id="hero-flex-reconcile" class="hidden text-[11px] text-subtle tabular-nums"></div>
+          <div id="hero-nav" class="privacy-val tabular-nums text-[44px] font-bold leading-none tracking-tight text-port sm:text-5xl">$0.00</div>
+          <div class="pt-1.5 flex flex-wrap items-baseline gap-2.5 text-[13.5px] tabular-nums">
+            <span id="hero-day-chg" class="font-semibold text-up">--</span>
+            <span id="hero-prev-nav" class="privacy-val text-xs text-subtle">上一日 --</span>
           </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs text-muted tabular-nums">
+            <span id="hero-cash-line">现金 --</span>
+            <span class="text-subtle">|</span>
+            <span id="hero-open-unr" class="privacy-val">浮盈 --</span>
+          </div>
+          <div id="hero-flex-reconcile" class="hidden text-[11px] text-subtle tabular-nums"></div>
+        </div>
+
+        <div class="mt-5 mb-2 flex items-center justify-between gap-2">
+          <span class="text-[10.5px] font-semibold uppercase tracking-widest text-subtle">RETURNS · 收益</span>
+          <span class="text-[11px] text-subtle">时间加权 · 剔除出入金</span>
         </div>
 
         <!-- Block 2: 2x2 Hairline Crosshair Returns Grid (YTD, CAGR, Drawdown, S&P 500) -->
@@ -537,7 +517,7 @@
       <!-- Allocation Structure Bar -->
       <div class="pb-5 hairline-b md:pb-7">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="section-title">资产与融资结构</h2>
+          <div class="text-[10px] font-semibold uppercase tracking-widest text-subtle">ALLOCATION · 结构</div><h2 class="section-title mt-0.5">资产与融资结构</h2>
           <div id="alloc-legend" class="flex flex-wrap items-center gap-3 text-[11px] text-muted tabular-nums sm:gap-4 sm:text-xs"></div>
         </div>
         <div id="alloc-bar" class="mt-2.5 flex h-2 w-full overflow-hidden rounded-full bg-surface-2 sm:h-2.5"></div>
@@ -547,8 +527,8 @@
       <div>
         <div class="mb-3.5 flex items-center justify-between gap-2">
           <div class="min-w-0">
-            <h2 class="section-title">当前持仓 (<span id="pos-count-label">9</span>)</h2>
-            <p id="pos-summary-line" class="mt-0.5 text-[11px] text-subtle tabular-nums truncate"></p>
+            <div class="flex items-center justify-between gap-2"><span class="text-[10.5px] font-semibold uppercase tracking-widest text-subtle">HOLDINGS · 持仓</span><span id="holdings-count-right" class="text-[11px] text-subtle tabular-nums">7 只股票 + 1 张期权</span></div>
+            <span id="pos-count-label" class="hidden">8</span><p id="pos-summary-line" class="hidden"></p>
           </div>
           <div class="inline-flex shrink-0 items-center gap-0.5 rounded-lg p-0.5 hairline-box bg-surface">
             <button type="button" data-pos-metric="unr" class="pos-metric-btn seg-btn active">浮盈</button>
@@ -606,8 +586,8 @@
       <div class="pb-6 hairline-b md:pb-7">
         <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 class="section-title">收益曲线与水下回撤</h2>
-            <p id="returns-chart-sub" class="mt-0.5 text-xs text-subtle tabular-nums">日度时间加权收益率 (TWR) 复利累计走势</p>
+            <div class="flex items-center justify-between gap-2"><span class="text-[10.5px] font-semibold uppercase tracking-widest text-subtle">PORTFOLIO VS S&amp;P 500 · 组合 VS 标普</span><span class="text-[11px] text-subtle tabular-nums">自 2026-01-01 累计</span></div>
+            <p id="returns-chart-sub" class="hidden"></p>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
             <div class="inline-flex rounded-lg p-0.5 hairline-box bg-surface">
@@ -642,10 +622,9 @@
       <div class="min-w-0 pb-6 hairline-b md:pb-7">
         <div class="mb-3 flex flex-wrap items-end justify-between gap-2">
           <div>
-            <div class="text-[11px] font-medium uppercase tracking-widest text-subtle">MONTHLY RETURNS</div>
-            <h2 class="mt-0.5 text-lg font-semibold text-main">月度收益</h2>
+            <span class="text-[10.5px] font-semibold uppercase tracking-widest text-subtle">MONTHLY · 月度收益</span>
           </div>
-          <div id="monthly-grid-summary" class="text-xs text-subtle tabular-nums"></div>
+          <div id="monthly-grid-summary" class="text-[11px] text-subtle tabular-nums">2026 · 时间加权</div>
         </div>
         <div id="monthly-grid" class="no-scrollbar w-full max-w-full overflow-x-auto pb-1"></div>
       </div>
@@ -654,7 +633,7 @@
       <div>
         <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 class="section-title">累计损益归因拆解</h2>
+            <span class="text-[10.5px] font-semibold uppercase tracking-widest text-subtle">ATTRIBUTION · 损益归因</span>
             <p class="mt-0.5 text-xs text-subtle">来自 Flex Change in NAV 分项汇总 (USD)</p>
           </div>
           <span id="attr-net-total" class="privacy-val text-xs font-semibold tabular-nums text-up"></span>
@@ -669,7 +648,7 @@
       <div class="min-w-0 pb-6 hairline-b md:pb-7">
         <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div class="min-w-0">
-            <h2 class="section-title">标的已实现盈亏排行 (正股+期权合并)</h2>
+            <span class="text-[10.5px] font-semibold uppercase tracking-widest text-subtle">REALIZED P&amp;L · 已实现盈亏</span>
             <p id="realized-summary" class="mt-0.5 text-xs text-subtle tabular-nums"></p>
           </div>
           <div class="inline-flex shrink-0 rounded-lg p-0.5 hairline-box bg-surface">
@@ -692,7 +671,7 @@
       <div class="min-w-0 pb-6 hairline-b md:pb-7">
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div class="min-w-0">
-            <h2 class="section-title">已清仓「卖飞追踪」 (<span id="exit-count">0</span>)</h2>
+            <span class="text-[10.5px] font-semibold uppercase tracking-widest text-subtle">SELL-MISS · 卖飞追踪</span><span class="hidden" id="exit-count">0</span>
             <p id="exit-summary-line" class="mt-0.5 text-xs text-subtle tabular-nums">对比卖出均价与最新常规盘收盘价</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
@@ -720,7 +699,7 @@
       <div class="min-w-0 pb-6 hairline-b md:pb-7">
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div class="min-w-0">
-            <h2 class="section-title">出入金流水 (<span id="cf-count">18</span> 笔)</h2>
+            <span class="text-[10.5px] font-semibold uppercase tracking-widest text-subtle">CASH FLOW · 出入金流水</span><span class="hidden" id="cf-count">0</span>
             <p id="cf-summary-line" class="mt-0.5 text-xs text-subtle tabular-nums"></p>
           </div>
         </div>
@@ -757,7 +736,7 @@
       <div class="min-w-0">
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div class="min-w-0">
-            <h2 class="section-title">交易与账本明细 (<span id="ledger-total-badge">884</span>)</h2>
+            <span class="text-[10.5px] font-semibold uppercase tracking-widest text-subtle">LEDGER · 交易与账本明细</span><span class="hidden" id="ledger-total-badge">0</span>
             <p id="ledger-filter-summary" class="mt-0.5 text-xs text-subtle tabular-nums"></p>
           </div>
         </div>
@@ -1295,13 +1274,43 @@
         flexRec.classList.add('hidden');
       }
 
+      // Masked account ID: IBKR · U****8951
+      const rawAccId = String(acc.id || 'U17208951');
+      const maskedAccId = rawAccId.length > 5
+        ? `${rawAccId[0]}****${rawAccId.slice(-4)}`
+        : rawAccId;
+      const heroAccEl = document.getElementById('hero-account-masked');
+      if (heroAccEl) heroAccEl.textContent = `IBKR · ${maskedAccId}`;
+
+      // Valuation date + Chinese weekday
+      const vdEl = document.getElementById('hero-val-date-weekday');
+      if (vdEl) {
+        const weekMap = ['周日','周一','周二','周三','周四','周五','周六'];
+        let wk = '';
+        if (/^\d{4}-\d{2}-\d{2}$/.test(valDateStr)) {
+          const [yy, mm, dd] = valDateStr.split('-').map(Number);
+          wk = ' · ' + weekMap[new Date(yy, mm - 1, dd).getDay()];
+        }
+        vdEl.textContent = `估值日 ${valDateStr}${wk}`;
+      }
+
       document.getElementById('hero-nav').textContent = fmtUSD(m.latestNav.tot);
+      const prevNavEl = document.getElementById('hero-prev-nav');
+      if (prevNavEl) {
+        const prevTot = m.latestNav.tot - m.displayDayPnl;
+        prevNavEl.textContent = `上一日 ${fmtUSD(prevTot)}`;
+      }
+      const cashLineEl = document.getElementById('hero-cash-line');
+      if (cashLineEl) {
+        const cashPct = m.latestNav.tot > 0 ? (m.latestNav.cash / m.latestNav.tot) * 100 : 0;
+        cashLineEl.innerHTML = `现金 <span class="privacy-val text-main">${fmtUSD(m.latestNav.cash)}</span> · ${cashPct.toFixed(1)}%`;
+      }
       const dayEl = document.getElementById('hero-day-chg');
-      dayEl.textContent = `${fmtUSD(m.displayDayPnl, true)} (${fmtPct(m.displayDayPct)})`;
+      dayEl.textContent = `${fmtUSD(m.displayDayPnl, true)} · ${fmtPct(m.displayDayPct)}`;
       dayEl.className = `privacy-val font-medium ${m.displayDayPnl >= 0 ? 'text-up' : 'text-down'}`;
 
       const openUnrEl = document.getElementById('hero-open-unr');
-      openUnrEl.textContent = `${fmtUSD(m.openUnrPnl, true)} (${fmtPct(m.openUnrPct)})`;
+      openUnrEl.textContent = `浮盈 ${fmtUSD(m.openUnrPnl, true)} · ${fmtPct(m.openUnrPct)}`;
       openUnrEl.className = `privacy-val font-medium ${m.openUnrPnl >= 0 ? 'text-up' : 'text-down'}`;
 
       const ytdEl = document.getElementById('kv-ytd');
@@ -1371,6 +1380,10 @@
 
       // Positions Sorting
       document.getElementById('pos-count-label').textContent = pos.length;
+      const stkCnt = pos.filter(p => p.ac !== 'OPT').length;
+      const optCnt = pos.filter(p => p.ac === 'OPT').length;
+      const hcRight = document.getElementById('holdings-count-right');
+      if (hcRight) hcRight.textContent = optCnt ? `${stkCnt} 只股票 + ${optCnt} 张期权` : `${stkCnt} 只股票`;
       const sorted = pos.slice().sort((a, b) => {
         const aOpt = a.ac === 'OPT' ? 1 : 0;
         const bOpt = b.ac === 'OPT' ? 1 : 0;
@@ -1393,6 +1406,11 @@
         stalePillEl.classList.toggle('hidden', staleSyms.size === 0);
         stalePillEl.classList.toggle('active', state.staleOnly);
         stalePillEl.textContent = state.staleOnly ? '显示全部' : `${staleSyms.size} 只待同步`;
+        const mStale = document.getElementById('m-stale-notice');
+        if (mStale) {
+          mStale.classList.toggle('hidden', staleSyms.size === 0);
+          mStale.textContent = staleSyms.size ? `旧价待同步: ${Array.from(staleSyms).join(', ')}` : '';
+        }
       }
 
       const displaySorted = state.staleOnly
@@ -1423,7 +1441,7 @@
         const srcText = p.src === 'live' ? '实时' : (p.src === 'manual' ? '手动' : (p.qSrc || 'Flex'));
         const srcBadge = p.src === 'live'
           ? `<span class="text-[10px] text-port">实时</span>`
-          : (p.src === 'manual' ? `<span class="text-[10px]" class="text-muted">手动</span>` : `<span class="text-[10px] text-subtle">${srcText}</span>`);
+          : (p.src === 'manual' ? `<span class="text-[10px] text-muted">手动</span>` : `<span class="text-[10px] text-subtle">${srcText}</span>`);
         const hasPosDay = Number.isFinite(p.prevClose) && p.prevClose > 0;
         const posDayUsd = hasPosDay ? (p.effPx - p.prevClose) * p.qty * p.mult : 0;
         const posDayPct = hasPosDay ? (p.effPx / p.prevClose - 1) * 100 : 0;
@@ -1527,14 +1545,14 @@
       const trades = (appData.ledger || [])
         .filter(r => r && (r.code === 'BUY' || r.code === 'SELL'))
         .slice()
-        .sort((a, b) => String(b.d || '').localeCompare(String(a.d || '')))
+        .sort((a, b) => String(b.dt || b.rd || '').localeCompare(String(a.dt || a.rd || '')))
         .slice(0, 5);
       if (!trades.length) {
         container.innerHTML = `<div class="py-4 text-xs text-subtle">暂无最近交易记录</div>`;
         return;
       }
       container.innerHTML = trades.map(t => {
-        const dStr = fmtDate(t.d);
+        const dStr = fmtDate(t.dt || t.rd || '');
         const mmdd = dStr.length >= 10 ? dStr.slice(5) : dStr;
         const act = t.code === 'BUY' ? '买入' : '卖出';
         const sym = String(t.sym || '').trim();
@@ -1770,7 +1788,7 @@
           </tbody>
         </table>
       ` : `<div class="py-6 text-center text-xs text-subtle">暂无月度收益数据</div>`;
-      document.getElementById('monthly-grid-summary').textContent = `共 ${yms.length} 个月 · 盈利 ${posMonths} 个月`;
+      document.getElementById('monthly-grid-summary').textContent = years.length === 1 ? `${years[0]} · 时间加权` : `共 ${yms.length} 个月 · 时间加权`;
 
       // Attribution Bars (Split Stock MTM & Option MTM)
       const attrItems = (m.mtmStk !== null && m.mtmOpt !== null) ? [
@@ -1797,7 +1815,7 @@
           <div class="grid grid-cols-12 items-center gap-2.5 text-xs tabular-nums">
             <div class="col-span-4 sm:col-span-3 text-muted truncate">${item.name}</div>
             <div class="col-span-5 sm:col-span-7"><div class="h-1.5 w-full rounded-full bg-surface-2 overflow-hidden"><div class="h-full rounded-full" style="width:${pct.toFixed(1)}%; background:${item.val >= 0 ? 'var(--sage)' : 'var(--rose)'};"></div></div></div>
-            <div class="col-span-3 sm:col-span-2 text-right font-medium privacy-val ${item.val >= 0 ? 'text-up' : 'text-down'}">${fmtUSD(item.val, true)}</div>
+            <div class="col-span-3 sm:col-span-2 text-right font-medium privacy-val ${item.val >= 0 ? 'text-up' : 'text-down'}">${fmtWholeUSD(item.val, true)}</div>
           </div>
         `;
       }).join('');
@@ -2366,6 +2384,14 @@
       // Top Icon Controls
       const stalePillBtn = document.getElementById('header-stale-pill');
       if (stalePillBtn) stalePillBtn.addEventListener('click', () => { state.staleOnly = !state.staleOnly; renderToday(); });
+      const mPrivBtn = document.getElementById('m-btn-privacy');
+      if (mPrivBtn) {
+        mPrivBtn.addEventListener('click', () => {
+          document.getElementById('btn-privacy').click();
+          const lbl = document.getElementById('m-privacy-label');
+          if (lbl) lbl.textContent = state.privacy ? '开' : '关';
+        });
+      }
       document.getElementById('btn-privacy').addEventListener('click', () => {
         state.privacy = !state.privacy; applyPreferences();
         showToast(state.privacy ? '隐私模式已开启' : '隐私模式已关闭', state.privacy ? '绝对金额已模糊隐藏' : '已恢复显示全部金额');
