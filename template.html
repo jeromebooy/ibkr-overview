@@ -122,7 +122,7 @@
       -webkit-backdrop-filter: blur(28px) saturate(180%);
       backdrop-filter: blur(28px) saturate(180%);
     }
-    .wrap { max-width: 1160px; width: 100%; margin: 0 auto; padding: 14px 16px 96px; overflow-x: clip; }
+    .wrap { max-width: 1160px; width: 100%; margin: 0 auto; padding: max(12px, env(safe-area-inset-top)) 16px 104px; overflow-x: clip; }
     input[type="date"] { min-width: 0; max-width: 100%; -webkit-appearance: none; appearance: none; }
     @media (min-width: 768px) { .wrap { padding: 18px 20px 104px; } }
 
@@ -332,17 +332,21 @@
     .crosshair-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
+      grid-template-rows: 1fr 1fr;
       border-top: 1px solid var(--hairline);
+      border-bottom: 1px solid var(--hairline);
+      margin-bottom: 0;
     }
     .ch-cell {
-      padding: 14px 10px 12px 0;
+      padding: 12px 12px 12px 0;
       display: flex;
       flex-direction: column;
+      justify-content: center;
+      text-align: left;
       gap: 3px;
     }
     .ch-cell:nth-child(even) {
-      padding-left: 16px;
-      padding-right: 0;
+      padding: 12px 0 12px 16px;
       border-left: 1px solid var(--hairline);
     }
     .ch-cell:nth-child(1),
@@ -359,7 +363,7 @@
       grid-template-columns: 46px 1fr auto;
       align-items: center;
       gap: 8px;
-      padding: 11px 0;
+      padding: 9px 0;
       border-bottom: 1px solid var(--row-divider);
       font-size: 13px;
     }
@@ -369,6 +373,92 @@
       border-radius: 10px;
       padding: 14px 15px;
       background: transparent;
+    }
+
+    /* Unified compact full-pill design language across ALL inner switches, filters & pagers */
+    .ui-seg,
+    div.inline-flex.rounded-lg.p-0\.5.hairline-box.bg-surface {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 2px !important;
+      border-radius: 9999px !important;
+      background: var(--surface) !important;
+      border: 1px solid var(--hairline) !important;
+    }
+    .seg-btn,
+    .filter-pill,
+    .range-btn,
+    .pos-metric-btn,
+    .ret-mode-btn,
+    .real-ac-btn,
+    .exit-sort-btn,
+    #btn-exits-prev,
+    #btn-exits-next,
+    #btn-cf-prev,
+    #btn-cf-next,
+    #btn-prev-page,
+    #btn-next-page {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 24px !important;
+      line-height: 1 !important;
+      padding: 0 9px !important;
+      font-size: 11px !important;
+      font-weight: 500 !important;
+      border-radius: 9999px !important;
+      white-space: nowrap !important;
+      transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+    }
+    .seg-btn:not(.active),
+    .filter-pill:not(.active) {
+      background: transparent !important;
+      color: var(--muted) !important;
+      border-color: transparent !important;
+    }
+    .seg-btn:not(.active):hover,
+    .filter-pill:not(.active):hover {
+      color: var(--text) !important;
+    }
+    .seg-btn.active,
+    .filter-pill.active,
+    .range-btn.active,
+    .pos-metric-btn.active,
+    .ret-mode-btn.active,
+    .real-ac-btn.active,
+    .exit-sort-btn.active {
+      background: var(--text) !important;
+      color: var(--bg) !important;
+      border-color: var(--text) !important;
+      font-weight: 600 !important;
+    }
+    #btn-exits-prev,
+    #btn-exits-next,
+    #btn-cf-prev,
+    #btn-cf-next,
+    #btn-prev-page,
+    #btn-next-page {
+      background: var(--surface) !important;
+      border: 1px solid var(--hairline) !important;
+      color: var(--text) !important;
+    }
+    /* Filter pill strip track matches exact compact pill rhythm */
+    .filter-pill {
+      border: 1px solid var(--hairline) !important;
+      background: var(--surface) !important;
+    }
+    /* Subtle compact expand pill on realized ranking */
+    #btn-toggle-realized {
+      display: inline-flex;
+      align-items: center;
+      height: 24px;
+      padding: 0 10px;
+      border-radius: 9999px;
+      border: 1px solid var(--hairline);
+      background: var(--surface);
+      font-size: 11px;
+      color: var(--muted);
     }
   </style>
 </head>
@@ -387,8 +477,7 @@
 
   <div class="wrap">
     <!-- Top Header (Clean 1-line bar) -->
-    <header class="relative flex items-center justify-center pb-3 pt-1">
-      <h1 class="text-[17px] font-semibold tracking-tight text-main">投资汇总</h1>
+    <header class="relative h-0 z-40">
 
       <!-- Keep required hidden/menu hook elements so existing JS bindings never break -->
       <span id="header-date-pill" class="hidden"><span id="quote-status-dot"></span><span id="header-date-text"></span></span>
@@ -402,12 +491,12 @@
       <button id="btn-settings" type="button" class="hidden"></button>
 
       <!-- Single clean circular frosted ··· button on right -->
-      <button id="btn-mobile-menu" type="button" class="icon-btn absolute right-0 top-1/2 -translate-y-1/2" title="更多功能" aria-label="更多功能">
+      <button id="btn-mobile-menu" type="button" class="icon-btn absolute right-0 -top-1 z-40" title="更多功能" aria-label="更多功能">
         <i data-lucide="more-horizontal" class="h-4 w-4"></i>
       </button>
 
       <!-- Liquid Glass Popover Menu (tucks Dark/Light, Privacy, Sync Status, Refresh) -->
-      <div id="mobile-menu-popover" class="glass-popover absolute right-0 top-11 z-50 hidden w-64 max-w-[calc(100vw-24px)] flex-col gap-0.5 p-2">
+      <div id="mobile-menu-popover" class="glass-popover absolute right-0 top-8 z-50 hidden w-64 max-w-[calc(100vw-24px)] flex-col gap-0.5 p-2">
         <div class="px-2.5 py-2 text-[11px] text-subtle tabular-nums hairline-b mb-1 space-y-1">
           <div id="m-account-meta" class="font-semibold text-main truncate">IBKR · U****8951</div>
           <div id="quote-status-text" class="truncate">估值: Flex 收盘价</div>
@@ -447,11 +536,11 @@
     </header>
 
     <!-- ==================== VIEW 1: TODAY ==================== -->
-    <section id="view-today" class="mt-5 space-y-6 md:mt-7 md:space-y-8">
+    <section id="view-today" class="mt-0 space-y-4 md:space-y-6">
       <!-- Hero KPI: Point 1 (Accent NAV + Day Chg + Open Unr PnL) & Point 2 (2x2 Core Metrics) -->
-      <div class="pb-5 hairline-b md:pb-6">
+      <div class="pb-0">
         <!-- Sub-header: IBKR · U****8951 | 估值日 YYYY-MM-DD · 周X -->
-        <div class="mb-4 flex items-center justify-between gap-2 text-[11px] text-subtle tabular-nums">
+        <div class="mb-3 pr-10 min-h-[26px] flex items-center justify-between gap-2 text-[11px] text-subtle tabular-nums">
           <span id="hero-account-masked">IBKR · U****8951</span>
           <span id="hero-val-date-weekday">估值日 --</span>
         </div>
@@ -475,13 +564,13 @@
           <div id="hero-flex-reconcile" class="hidden text-[11px] text-subtle tabular-nums"></div>
         </div>
 
-        <div class="mt-5 mb-2 flex items-center justify-between gap-2">
+        <div class="mt-3.5 mb-1.5 flex items-center justify-between gap-2">
           <span class="text-[10.5px] font-semibold uppercase tracking-widest text-subtle">RETURNS · 收益</span>
           <span class="text-[11px] text-subtle">时间加权 · 剔除出入金</span>
         </div>
 
         <!-- Block 2: 2x2 Hairline Crosshair Returns Grid (YTD, CAGR, Drawdown, S&P 500) -->
-        <div class="mt-5 crosshair-grid text-xs tabular-nums">
+        <div class="mt-1 crosshair-grid text-xs tabular-nums">
           <div class="ch-cell">
             <div class="text-[10px] font-semibold tracking-wider text-subtle uppercase">YTD · 今年以来</div>
             <div id="kv-ytd" class="text-lg font-bold text-up">--</div>
@@ -515,7 +604,7 @@
       </button>
 
       <!-- Allocation Structure Bar -->
-      <div class="pb-5 hairline-b md:pb-7">
+      <div class="pb-3.5 hairline-b md:pb-5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="text-[10px] font-semibold uppercase tracking-widest text-subtle">ALLOCATION · 结构</div><h2 class="section-title mt-0.5">资产与融资结构</h2>
           <div id="alloc-legend" class="flex flex-wrap items-center gap-3 text-[11px] text-muted tabular-nums sm:gap-4 sm:text-xs"></div>
@@ -525,12 +614,12 @@
 
       <!-- Open Positions: Dual-line list on mobile, Hairline table on desktop -->
       <div>
-        <div class="mb-3.5 flex items-center justify-between gap-2">
+        <div class="mb-2 flex items-center justify-between gap-2">
           <div class="min-w-0">
             <div class="flex items-center justify-between gap-2"><span class="text-[10.5px] font-semibold uppercase tracking-widest text-subtle">HOLDINGS · 持仓</span><span id="holdings-count-right" class="text-[11px] text-subtle tabular-nums">7 只股票 + 1 张期权</span></div>
             <span id="pos-count-label" class="hidden">8</span><p id="pos-summary-line" class="hidden"></p>
           </div>
-          <div class="inline-flex shrink-0 items-center gap-0.5 rounded-lg p-0.5 hairline-box bg-surface">
+          <div class="inline-flex shrink-0 items-center rounded-full ui-seg">
             <button type="button" data-pos-metric="unr" class="pos-metric-btn seg-btn active">浮盈</button>
             <button type="button" data-pos-metric="day" class="pos-metric-btn seg-btn">当日</button>
           </div>
@@ -556,11 +645,11 @@
           </table>
         </div>
 
-        <div id="pos-unr-total-line" class="mt-4 text-xs text-muted tabular-nums"></div>
+        <div id="pos-unr-total-line" class="mt-2.5 text-xs text-muted tabular-nums"></div>
       </div>
 
       <!-- RECENT · 最近动态 (最近 5 笔交易) -->
-      <div class="pt-5 hairline-t">
+      <div class="pt-3.5 hairline-t">
         <div class="mb-2 flex items-center justify-between gap-2">
           <span class="text-[10.5px] font-semibold tracking-wider text-subtle uppercase">RECENT · 最近动态</span>
           <span class="text-[11px] text-subtle">最近 5 笔交易</span>
@@ -581,7 +670,7 @@
     </section>
 
     <!-- ==================== VIEW 2: RETURNS ==================== -->
-    <section id="view-returns" class="mt-5 hidden space-y-7 md:mt-7 md:space-y-9">
+    <section id="view-returns" class="mt-0 hidden space-y-5 md:space-y-7">
       <!-- Dual Synchronized Chart -->
       <div class="pb-6 hairline-b md:pb-7">
         <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -590,11 +679,11 @@
             <p id="returns-chart-sub" class="hidden"></p>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
-            <div class="inline-flex rounded-lg p-0.5 hairline-box bg-surface">
+            <div class="inline-flex rounded-full ui-seg">
               <button type="button" data-ret-mode="twr" class="ret-mode-btn seg-btn active">累计收益率</button>
               <button type="button" data-ret-mode="nav" class="ret-mode-btn seg-btn">净值 vs 净入金</button>
             </div>
-            <div class="inline-flex rounded-lg p-0.5 hairline-box bg-surface">
+            <div class="inline-flex rounded-full ui-seg">
               <button type="button" data-range="30" class="range-btn seg-btn px-3 py-1.5 md:px-2.5 md:py-1">1M</button>
               <button type="button" data-range="90" class="range-btn seg-btn px-3 py-1.5 md:px-2.5 md:py-1">3M</button>
               <button type="button" data-range="180" class="range-btn seg-btn px-3 py-1.5 md:px-2.5 md:py-1">6M</button>
@@ -643,7 +732,7 @@
     </section>
 
     <!-- ==================== VIEW 3: REVIEW & LEDGER ==================== -->
-    <section id="view-review" class="mt-5 hidden min-w-0 max-w-full space-y-7 md:mt-7 md:space-y-9">
+    <section id="view-review" class="mt-0 hidden min-w-0 max-w-full space-y-5 md:space-y-7">
       <!-- Realized PnL Ranking (Options merged into Underlying Stock, Default Top 5) -->
       <div class="min-w-0 pb-6 hairline-b md:pb-7">
         <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -651,7 +740,7 @@
             <span class="text-[10.5px] font-semibold uppercase tracking-widest text-subtle">REALIZED P&amp;L · 已实现盈亏</span>
             <p id="realized-summary" class="mt-0.5 text-xs text-subtle tabular-nums"></p>
           </div>
-          <div class="inline-flex shrink-0 rounded-lg p-0.5 hairline-box bg-surface">
+          <div class="inline-flex shrink-0 rounded-full ui-seg">
             <button type="button" data-real-ac="ALL" class="real-ac-btn seg-btn active">全部</button>
             <button type="button" data-real-ac="STK" class="real-ac-btn seg-btn">仅正股</button>
             <button type="button" data-real-ac="OPT" class="real-ac-btn seg-btn">仅期权</button>
@@ -671,12 +760,12 @@
       <div class="min-w-0 pb-6 hairline-b md:pb-7">
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div class="min-w-0">
-            <span class="text-[10.5px] font-semibold uppercase tracking-widest text-subtle">SELL-MISS · 卖飞追踪</span><span class="hidden" id="exit-count">0</span>
-            <p id="exit-summary-line" class="mt-0.5 text-xs text-subtle tabular-nums">对比卖出均价与最新常规盘收盘价</p>
+            <h2 class="text-[15px] font-semibold text-main">已清仓「卖飞追踪」 (<span id="exit-count">31</span>)</h2>
+            <p id="exit-summary-line" class="hidden"></p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <span id="exit-preview-badge" class="hidden rounded px-1.5 py-0.5 text-[10px] bg-surface-2 text-subtle hairline-box">含模拟现价预览</span>
-            <div class="inline-flex shrink-0 items-center gap-0.5 rounded-lg p-0.5 hairline-box bg-surface">
+            <div class="inline-flex shrink-0 items-center rounded-full ui-seg">
               <button type="button" data-exit-sort="recent" class="exit-sort-btn seg-btn active">最近卖出</button>
               <button type="button" data-exit-sort="missed" class="exit-sort-btn seg-btn">卖飞最多</button>
               <button type="button" data-exit-sort="saved" class="exit-sort-btn seg-btn">避坑最多</button>
@@ -689,8 +778,8 @@
         <div id="exits-pager" class="mt-3 hidden items-center justify-between gap-2 pt-2.5 hairline-t text-xs text-muted">
           <span id="exits-page-info" class="tabular-nums">第 1 / 1 页</span>
           <div class="flex items-center gap-2">
-            <button id="btn-exits-prev" type="button" class="seg-btn hairline-box px-3 py-1 disabled:opacity-35">上一页</button>
-            <button id="btn-exits-next" type="button" class="seg-btn hairline-box px-3 py-1 disabled:opacity-35">下一页</button>
+            <button id="btn-exits-prev" type="button" class="seg-btn disabled:opacity-35">上一页</button>
+            <button id="btn-exits-next" type="button" class="seg-btn disabled:opacity-35">下一页</button>
           </div>
         </div>
       </div>
@@ -699,8 +788,8 @@
       <div class="min-w-0 pb-6 hairline-b md:pb-7">
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div class="min-w-0">
-            <span class="text-[10.5px] font-semibold uppercase tracking-widest text-subtle">CASH FLOW · 出入金流水</span><span class="hidden" id="cf-count">0</span>
-            <p id="cf-summary-line" class="mt-0.5 text-xs text-subtle tabular-nums"></p>
+            <h2 class="text-[15px] font-semibold text-main">出入金流水 (<span id="cf-count">18</span> 笔)</h2>
+            <p id="cf-summary-line" class="hidden"></p>
           </div>
         </div>
 
@@ -726,8 +815,8 @@
         <div id="cf-pager" class="mt-3 hidden items-center justify-between gap-2 pt-2.5 hairline-t text-xs text-muted">
           <span id="cf-page-info" class="tabular-nums">第 1 / 1 页</span>
           <div class="flex items-center gap-2">
-            <button id="btn-cf-prev" type="button" class="seg-btn hairline-box px-3 py-1 disabled:opacity-35">上一页</button>
-            <button id="btn-cf-next" type="button" class="seg-btn hairline-box px-3 py-1 disabled:opacity-35">下一页</button>
+            <button id="btn-cf-prev" type="button" class="seg-btn disabled:opacity-35">上一页</button>
+            <button id="btn-cf-next" type="button" class="seg-btn disabled:opacity-35">下一页</button>
           </div>
         </div>
       </div>
@@ -736,38 +825,26 @@
       <div class="min-w-0">
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div class="min-w-0">
-            <span class="text-[10.5px] font-semibold uppercase tracking-widest text-subtle">LEDGER · 交易与账本明细</span><span class="hidden" id="ledger-total-badge">0</span>
-            <p id="ledger-filter-summary" class="mt-0.5 text-xs text-subtle tabular-nums"></p>
+            <h2 class="text-[15px] font-semibold text-main">交易与账本明细 (<span id="ledger-total-badge">906</span>)</h2>
+            <p id="ledger-filter-summary" class="hidden"></p>
           </div>
         </div>
 
-        <!-- Horizontally Scrollable Filter Pills -->
-        <div class="no-scrollbar mb-3 flex w-full max-w-full items-center gap-1.5 overflow-x-auto pb-1">
+        <!-- Filter Pills (exact screenshot layout) -->
+        <div class="no-scrollbar mb-2.5 flex w-full max-w-full items-center gap-1.5 overflow-x-auto pb-0.5">
           <button type="button" data-code-pill="ALL" class="filter-pill active">全部</button>
           <button type="button" data-code-pill="TRADE" class="filter-pill">买卖交易</button>
           <button type="button" data-code-pill="BUY" class="filter-pill">买入 BUY</button>
           <button type="button" data-code-pill="SELL" class="filter-pill">卖出 SELL</button>
           <button type="button" data-code-pill="DEP" class="filter-pill">入金 DEP</button>
-          <button type="button" data-code-pill="WITH" class="filter-pill">出金 WITH</button>
-          <button type="button" data-code-pill="DIV" class="filter-pill">股息 DIV</button>
-          <button type="button" data-code-pill="INT" class="filter-pill">利息 INT</button>
-          <button type="button" data-code-pill="FRTAX" class="filter-pill">预扣税</button>
-          <button type="button" data-code-pill="FOREX" class="filter-pill">外汇</button>
         </div>
 
-        <!-- Search & Date Inputs (strict min-w-0 to prevent mobile overflow) -->
-        <div class="mb-4 grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-12">
-          <div class="relative min-w-0 lg:col-span-5">
-            <i data-lucide="search" class="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-subtle"></i>
-            <input id="filter-search" type="text" placeholder="搜索标的 (如 NVDA)、摘要或交易 ID..." class="input-clean w-full pl-8" />
-          </div>
-          <div class="grid min-w-0 grid-cols-2 gap-2 lg:col-span-5">
-            <input id="filter-date-from" type="date" class="input-clean min-w-0 w-full" title="起始日期" />
-            <input id="filter-date-to" type="date" class="input-clean min-w-0 w-full" title="结束日期" />
-          </div>
-          <div class="min-w-0 lg:col-span-2">
-            <button id="btn-clear-filters" type="button" class="input-clean w-full text-center hover:text-main">重置筛选</button>
-          </div>
+        <!-- Clean Search Input -->
+        <div class="mb-3">
+          <input id="filter-search" type="text" placeholder="搜索标的（如 NVDA）、摘要..." class="input-clean w-full rounded-xl px-3.5 py-2 text-xs" />
+          <input id="filter-date-from" type="date" class="hidden" />
+          <input id="filter-date-to" type="date" class="hidden" />
+          <button id="btn-clear-filters" type="button" class="hidden"></button>
         </div>
 
         <!-- Mobile Two-Line Compact Ledger List -->
@@ -794,12 +871,11 @@
 
         <div id="ledger-pager" class="mt-4 hidden flex-wrap items-center justify-between gap-3 pt-3 hairline-t text-xs text-muted">
           <div class="flex items-center gap-2">
-            <span>每页 10 条</span>
-            <span id="page-info" class="tabular-nums">第 1 / 1 页</span>
+            <span id="page-info" class="tabular-nums">第 1 / 1 页 · 10/页</span>
           </div>
           <div class="flex items-center gap-2">
-            <button id="btn-prev-page" type="button" class="seg-btn hairline-box px-3 py-1.5 disabled:opacity-35">上一页</button>
-            <button id="btn-next-page" type="button" class="seg-btn hairline-box px-3 py-1.5 disabled:opacity-35">下一页</button>
+            <button id="btn-prev-page" type="button" class="seg-btn disabled:opacity-35">上一页</button>
+            <button id="btn-next-page" type="button" class="seg-btn disabled:opacity-35">下一页</button>
           </div>
         </div>
       </div>
@@ -920,7 +996,7 @@
             <div class="font-medium text-main">界面主题</div>
             <div class="text-subtle">默认深色炭黑，可切换暖纸浅色</div>
           </div>
-          <div class="inline-flex rounded-lg p-0.5 hairline-box bg-surface-2">
+          <div class="inline-flex rounded-full ui-seg-2">
             <button type="button" data-set-theme="dark" class="set-theme-btn seg-btn active">深色</button>
             <button type="button" data-set-theme="light" class="set-theme-btn seg-btn">浅色</button>
           </div>
@@ -933,7 +1009,7 @@
               预览：<span class="font-semibold text-up">+12.4%</span> / <span class="font-semibold text-down">-3.2%</span>
             </div>
           </div>
-          <div class="inline-flex rounded-lg p-0.5 hairline-box bg-surface-2">
+          <div class="inline-flex rounded-full ui-seg-2">
             <button type="button" data-set-cs="us" class="set-cs-btn seg-btn active">绿涨红跌</button>
             <button type="button" data-set-cs="cn" class="set-cs-btn seg-btn">红涨绿跌</button>
           </div>
@@ -1327,7 +1403,17 @@
       const ytdSubEl = document.getElementById('kv-ytd-sub');
       if (ytdSubEl) ytdSubEl.textContent = `自 ${new Date().getFullYear()}-01-01`;
       const ddSubEl = document.getElementById('kv-dd-sub');
-      if (ddSubEl && m.peakDate) ddSubEl.textContent = `高点 ${fmtDate(m.peakDate)}`;
+      if (ddSubEl) {
+        let pDate = m.peakDate || '';
+        if (!pDate && appData.chgSeries && appData.chgSeries.length) {
+          let peakF = -Infinity, f = 1;
+          for (const row of appData.chgSeries) {
+            f *= (1 + (Number(row.twr) || 0) / 100);
+            if (f > peakF) { peakF = f; pDate = row.d; }
+          }
+        }
+        ddSubEl.textContent = pDate ? `收益高点 ${fmtDate(pDate)}` : '收益高点';
+      }
 
       const spEl = document.getElementById('kv-sp500');
       if (spEl) {
@@ -1483,7 +1569,7 @@
           ? `${Math.abs(p.qty)} 张 · ${optSideDesc}`
           : `${fmtNum(p.qty, 4)} 股 @ ${fmtUSD(p.effPx)}`;
         mobileRows.push(`
-          <div class="py-3 ${isStale ? 'pos-stale' : ''}" data-pos-sym="${symKey}">
+          <div class="py-2.5 ${isStale ? 'pos-stale' : ''}" data-pos-sym="${symKey}">
             <button type="button" class="pos-mobile-toggle flex w-full items-center justify-between gap-2 text-left">
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-1.5 flex-wrap">
@@ -1872,120 +1958,116 @@
     }
 
     function renderClosedExits() {
-      const exits = (appData.closedExits || []).slice().sort((a, b) => {
-        if (state.exitsSort === 'missed' || state.exitsSort === 'saved') {
-          const da = (Number.isFinite(a.curPx) && a.avgExitPx > 0) ? (a.curPx - a.avgExitPx) / a.avgExitPx : null;
-          const db = (Number.isFinite(b.curPx) && b.avgExitPx > 0) ? (b.curPx - b.avgExitPx) / b.avgExitPx : null;
-          if (da === null && db === null) return 0;
-          if (da === null) return 1;
-          if (db === null) return -1;
-          return state.exitsSort === 'missed' ? (db - da) : (da - db);
-        }
+      const exits = (appData.closedExits || []).map(x => {
+        const hasCur = Number.isFinite(x.curPx) && x.curPx > 0;
+        const diffUsd = hasCur ? (x.curPx - x.avgExitPx) * x.soldQty : 0;
+        return { ...x, hasCur, diffUsd };
+      }).sort((a, b) => {
+        if (state.exitsSort === 'missed') return b.diffUsd - a.diffUsd;
+        if (state.exitsSort === 'saved') return a.diffUsd - b.diffUsd;
         return String(b.lastExit || '').localeCompare(String(a.lastExit || ''));
       });
-      document.getElementById('exit-count').textContent = exits.length;
-      const pager = document.getElementById('exits-pager');
-      const pageSize = 10;
-      const totalPages = Math.max(1, Math.ceil(exits.length / pageSize));
-      if (state.exitsPage > totalPages) state.exitsPage = totalPages;
-      const shown = exits.slice((state.exitsPage - 1) * pageSize, state.exitsPage * pageSize);
 
-      pager.classList.toggle('hidden', exits.length <= pageSize);
-      pager.classList.toggle('flex', exits.length > pageSize);
-      document.getElementById('exits-page-info').textContent = `第 ${state.exitsPage} / ${totalPages} 页`;
-      document.getElementById('btn-exits-prev').disabled = state.exitsPage <= 1;
-      document.getElementById('btn-exits-next').disabled = state.exitsPage >= totalPages;
+      const countEl = document.getElementById('exit-count');
+      if (countEl) countEl.textContent = exits.length;
 
-      const hasPreview = exits.some(x => x.isPreviewPx);
-      const prevBadge = document.getElementById('exit-preview-badge');
-      if (prevBadge) prevBadge.classList.toggle('hidden', !hasPreview);
+      const perPage = 10;
+      const totalPages = Math.max(1, Math.ceil(exits.length / perPage));
+      state.exitsPage = Math.max(1, Math.min(state.exitsPage || 1, totalPages));
+      const pageItems = exits.slice((state.exitsPage - 1) * perPage, state.exitsPage * perPage);
 
-      const withPx = exits.filter(x => Number.isFinite(x.curPx) && x.curPx > 0);
-      const missedCount = withPx.filter(x => x.curPx > x.avgExitPx).length;
-      document.getElementById('exit-summary-line').textContent = withPx.length
-        ? `共 ${exits.length} 只 · 卖飞 ${missedCount} 只 / 避坑 ${withPx.length - missedCount} 只`
-        : '对比卖出均价与最新常规盘收盘价';
-
-      document.getElementById('exits-list').innerHTML = shown.length ? shown.map(item => {
-        const hasPx = Number.isFinite(item.curPx) && item.curPx > 0;
-        const diffPct = hasPx && item.avgExitPx > 0 ? ((item.curPx - item.avgExitPx) / item.avgExitPx) * 100 : null;
-        const diffUsd = hasPx ? (item.curPx - item.avgExitPx) * (item.soldQty || 0) : null;
-        let badgeHtml = `<span class="rounded px-1.5 py-0.5 text-[10px] bg-surface-2 text-subtle">待同步</span>`;
-        if (diffPct !== null) {
-          badgeHtml = diffPct > 0
-            ? `<span class="rounded px-1.5 py-0.5 text-[10px] font-medium" style="background: var(--down-bg); color: var(--down);">卖飞 +${diffPct.toFixed(1)}%</span>`
-            : `<span class="rounded px-1.5 py-0.5 text-[10px] font-medium" style="background: var(--up-bg); color: var(--up);">避坑 ${diffPct.toFixed(1)}%</span>`;
-        }
-        const realCls = item.realized >= 0 ? 'text-up' : 'text-down';
-        const impactText = diffUsd !== null
-          ? (diffUsd > 0 ? `少赚 ${fmtUSD(diffUsd)}` : `避损 ${fmtUSD(Math.abs(diffUsd))}`)
-          : `已实现 ${fmtUSD(item.realized, true)}`;
-        const impactCls = diffUsd !== null ? (diffUsd > 0 ? 'text-down' : 'text-up') : realCls;
+      document.getElementById('exits-list').innerHTML = pageItems.length ? pageItems.map(x => {
+        const dtStr = fmtDate(x.lastExit || '');
+        const pxLine = x.hasCur
+          ? `${dtStr} · 卖 ${fmtUSD(x.avgExitPx)} → 现 ${fmtUSD(x.curPx)}`
+          : `${dtStr} · 卖 ${fmtUSD(x.avgExitPx)} · 待同步`;
+        const isMissed = x.diffUsd > 0;
+        const valCls = x.hasCur ? (isMissed ? 'text-down' : 'text-up') : 'text-subtle';
+        const valTxt = x.hasCur ? fmtWholeUSD(x.diffUsd, true) : '--';
+        const lblTxt = x.hasCur ? (isMissed ? '卖飞' : '避坑') : '';
         return `
-          <div class="py-2.5 flex items-center justify-between gap-3 text-xs">
+          <div class="flex items-center justify-between gap-3 py-2.5 row-divider">
             <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <span class="font-semibold text-main">${item.sym}</span>
-                ${badgeHtml}
-              </div>
-              <div class="mt-0.5 text-[11px] text-subtle truncate">${fmtDate(item.lastExit)} · 均价 ${fmtUSD(item.avgExitPx)} · ${fmtNum(item.soldQty, 2)}股</div>
+              <div class="text-sm font-semibold text-main">${x.sym}</div>
+              <div class="mt-0.5 text-[11px] text-subtle truncate tabular-nums">${pxLine}</div>
             </div>
-            <div class="shrink-0 text-right">
-              <div class="font-medium text-main">${hasPx ? `现价 ${fmtUSD(item.curPx)}` : '现价 --'}</div>
-              <div class="mt-0.5 text-[11px] privacy-val ${impactCls}">${impactText}</div>
+            <div class="shrink-0 text-right tabular-nums">
+              <div class="privacy-val text-sm font-semibold ${valCls}">${valTxt}</div>
+              <div class="text-[10.5px] text-subtle">${lblTxt}</div>
             </div>
           </div>
         `;
-      }).join('') : `<div class="py-6 text-center text-xs text-subtle">暂无已清仓股票记录</div>`;
+      }).join('') : `<div class="py-6 text-center text-xs text-subtle">暂无已清仓标的</div>`;
+
+      const pager = document.getElementById('exits-pager');
+      if (pager) {
+        pager.classList.remove('hidden');
+        pager.classList.add('flex');
+        document.getElementById('exits-page-info').textContent = `第 ${state.exitsPage} / ${totalPages} 页 · 10/页`;
+        document.getElementById('btn-exits-prev').disabled = state.exitsPage <= 1;
+        document.getElementById('btn-exits-next').disabled = state.exitsPage >= totalPages;
+      }
     }
 
     function renderCashflows() {
-      const cfs = (appData.ledger || []).filter(r => r.code === 'DEP' || r.code === 'WITH').slice().reverse();
-      let depSum = 0, withSum = 0;
-      for (const r of cfs) { if (r.code === 'DEP') depSum += r.amt; else withSum += r.amt; }
-      document.getElementById('cf-count').textContent = cfs.length;
-      document.getElementById('cf-summary-line').textContent = `入金 ${fmtUSD(depSum, true)} · 出金 ${fmtUSD(withSum)} · 净入金 ${fmtUSD(depSum + withSum, true)}`;
+      const cfs = (appData.ledger || [])
+        .filter(r => r && (r.code === 'DEP' || r.code === 'WITH'))
+        .slice()
+        .sort((a, b) => String(b.dt || b.rd || '').localeCompare(String(a.dt || a.rd || '')));
 
-      const pager = document.getElementById('cf-pager');
-      const pageSize = 5;
-      const totalPages = Math.max(1, Math.ceil(cfs.length / pageSize));
-      if (state.cfPage > totalPages) state.cfPage = totalPages;
-      const shown = cfs.slice((state.cfPage - 1) * pageSize, state.cfPage * pageSize);
+      const countEl = document.getElementById('cf-count');
+      if (countEl) countEl.textContent = cfs.length;
 
-      pager.classList.toggle('hidden', cfs.length <= pageSize);
-      pager.classList.toggle('flex', cfs.length > pageSize);
-      document.getElementById('cf-page-info').textContent = `第 ${state.cfPage} / ${totalPages} 页`;
-      document.getElementById('btn-cf-prev').disabled = state.cfPage <= 1;
-      document.getElementById('btn-cf-next').disabled = state.cfPage >= totalPages;
+      const perPage = 5;
+      const totalPages = Math.max(1, Math.ceil(cfs.length / perPage));
+      state.cfPage = Math.max(1, Math.min(state.cfPage || 1, totalPages));
+      const pageItems = cfs.slice((state.cfPage - 1) * perPage, state.cfPage * perPage);
 
-      document.getElementById('cashflow-tbody').innerHTML = shown.map(r => {
-        const isDep = r.code === 'DEP';
+      const mobHtml = pageItems.length ? pageItems.map(r => {
+        const isDep = r.code === 'DEP' || r.amt >= 0;
+        const title = isDep ? 'ACH 入金' : '出金提现';
+        const dtStr = fmtDate(r.dt || r.rd || '');
+        const sub = `${dtStr} · 银行转账`;
+        const cls = isDep ? 'text-up' : 'text-down';
         return `
-          <tr class="row-divider table-row-hover">
-            <td class="py-2 pr-3 text-muted whitespace-nowrap">${fmtDate(r.dt)}</td>
-            <td class="px-3 py-2 whitespace-nowrap"><span class="rounded px-1.5 py-0.5 text-[11px] bg-surface-2 ${isDep ? 'text-up' : 'text-down'}">${isDep ? '入金 DEP' : '出金 WITH'}</span></td>
-            <td class="px-3 py-2 text-muted truncate max-w-[180px]">${r.desc || '-'}</td>
-            <td class="px-3 py-2 text-subtle whitespace-nowrap">${r.txid || '-'}</td>
-            <td class="py-2 pl-3 text-right font-medium privacy-val whitespace-nowrap ${isDep ? 'text-up' : 'text-down'}">${fmtUSD(r.amt, true)}</td>
-          </tr>
-        `;
-      }).join('');
-
-      document.getElementById('cf-mobile-list').innerHTML = shown.map(r => {
-        const isDep = r.code === 'DEP';
-        return `
-          <div class="py-2.5 flex items-center justify-between gap-2 text-xs">
+          <div class="flex items-center justify-between gap-3 py-2.5 row-divider">
             <div class="min-w-0">
-              <div class="flex items-center gap-1.5">
-                <span class="text-[11px] text-subtle">${fmtDate(r.dt)}</span>
-                <span class="rounded px-1.5 py-0.5 text-[10px] bg-surface-2 ${isDep ? 'text-up' : 'text-down'}">${isDep ? '入金' : '出金'}</span>
-              </div>
-              <div class="mt-0.5 text-[11px] text-muted truncate">${r.desc || '-'}</div>
+              <div class="text-sm font-semibold text-main">${title}</div>
+              <div class="mt-0.5 text-[11px] text-subtle truncate tabular-nums">${sub}</div>
             </div>
-            <span class="shrink-0 font-semibold privacy-val ${isDep ? 'text-up' : 'text-down'}">${fmtUSD(r.amt, true)}</span>
+            <div class="privacy-val shrink-0 text-sm font-semibold tabular-nums ${cls}">${fmtWholeUSD(r.amt, true)}</div>
           </div>
         `;
-      }).join('');
+      }).join('') : `<div class="py-6 text-center text-xs text-subtle">暂无出入金记录</div>`;
+
+      const mobEl = document.getElementById('cf-mobile-list');
+      if (mobEl) mobEl.innerHTML = mobHtml;
+
+      const tbody = document.getElementById('cashflow-tbody');
+      if (tbody) {
+        tbody.innerHTML = pageItems.map(r => {
+          const isDep = r.code === 'DEP' || r.amt >= 0;
+          const dtStr = fmtDate(r.dt || r.rd || '');
+          return `
+            <tr class="row-divider table-row-hover">
+              <td class="py-2 pr-3 text-muted whitespace-nowrap">${dtStr}</td>
+              <td class="px-3 py-2 whitespace-nowrap text-main font-medium">${isDep ? 'ACH 入金' : '出金提现'}</td>
+              <td class="px-3 py-2 text-subtle">${r.desc || '银行转账'}</td>
+              <td class="px-3 py-2 text-subtle">${r.txid || '--'}</td>
+              <td class="privacy-val py-2 pl-3 text-right font-semibold ${isDep ? 'text-up' : 'text-down'}">${fmtWholeUSD(r.amt, true)}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      const pager = document.getElementById('cf-pager');
+      if (pager) {
+        pager.classList.remove('hidden');
+        pager.classList.add('flex');
+        document.getElementById('cf-page-info').textContent = `第 ${state.cfPage} / ${totalPages} 页 · 5/页`;
+        document.getElementById('btn-cf-prev').disabled = state.cfPage <= 1;
+        document.getElementById('btn-cf-next').disabled = state.cfPage >= totalPages;
+      }
     }
 
     function getFilteredLedger() {
@@ -2030,7 +2112,7 @@
       const pager = document.getElementById('ledger-pager');
       pager.classList.toggle('hidden', total <= pageSize);
       pager.classList.toggle('flex', total > pageSize);
-      document.getElementById('page-info').textContent = `第 ${state.page} / ${totalPages} 页`;
+      document.getElementById('page-info').textContent = `第 ${state.page} / ${totalPages} 页 · 10/页`;
       document.getElementById('btn-prev-page').disabled = state.page <= 1;
       document.getElementById('btn-next-page').disabled = state.page >= totalPages;
 
@@ -2051,21 +2133,23 @@
           </tr>
         `);
 
-        const qtyPx = r.qty ? `${fmtNum(r.qty, 4)} @ ${fmtUSD(r.px)}` : (r.desc || '-');
+        const symTitle = (r.sym || '').trim() || (r.code === 'DEP' || r.code === 'WITH' ? 'USD' : '-');
+        const dtStr = fmtDate(r.dt || r.rd || '');
+        const isOptRow = symTitle.length > 10 && /\d{6}[CP]\d{8}/.test(symTitle);
+        const unit = isOptRow ? '张' : '股';
+        const actTxt = r.code === 'BUY' ? `买入 ${fmtNum(Math.abs(r.qty || 0), 4)} ${unit} @ ${fmtUSD(r.px)}`
+          : (r.code === 'SELL' ? `卖出 ${fmtNum(Math.abs(r.qty || 0), 4)} ${unit} @ ${fmtUSD(r.px)}`
+          : (r.code === 'DEP' ? 'ACH 入金' : (r.code === 'WITH' ? '出金提现' : (r.desc || '-'))));
         mobileHtml.push(`
-          <div class="py-2.5 space-y-1 min-w-0">
-            <div class="flex items-center justify-between gap-2 min-w-0">
+          <div class="flex items-center justify-between gap-3 py-2.5 row-divider min-w-0">
+            <div class="min-w-0">
               <div class="flex items-center gap-1.5 min-w-0">
-                <span class="shrink-0 text-[11px] text-subtle">${fmtDate(r.dt)}</span>
-                <span class="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium bg-surface-2 text-muted">${r.code || '-'}</span>
-                <span class="truncate text-xs font-semibold text-main">${r.sym || '-'}</span>
+                <span class="text-sm font-semibold text-main truncate">${isOptRow ? parseOptionDisplay(symTitle).shortLabel : symTitle}</span>
+                <span class="shrink-0 text-[10.5px] font-medium text-subtle">${r.code || ''}</span>
               </div>
-              <span class="shrink-0 text-xs font-semibold privacy-val ${amtCls}">${fmtUSD(r.amt, true)}</span>
+              <div class="mt-0.5 text-[11px] text-subtle truncate tabular-nums">${dtStr} · ${actTxt}</div>
             </div>
-            <div class="flex items-center justify-between gap-2 text-[11px] text-subtle min-w-0">
-              <span class="truncate">${qtyPx}</span>
-              <span class="shrink-0 privacy-val">余 ${fmtUSD(r.bal)}</span>
-            </div>
+            <div class="privacy-val shrink-0 text-sm font-semibold tabular-nums ${amtCls}">${fmtWholeUSD(r.amt, true)}</div>
           </div>
         `);
       }
