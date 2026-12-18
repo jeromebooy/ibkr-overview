@@ -544,19 +544,94 @@ def parse_ibkr_csv(csv_path: str) -> dict:
     ]
     realized_by_sym.sort(key=lambda x: x["realized"], reverse=True)
 
+    # Compute final complete round (0 -> N -> 0) peak simultaneous share count (maxPos)
+    # and round weighted average exit price (roundAvgExitPx) per closed stock.
+    stk_trades_by_sym = defaultdict(list)
+    for tr in ledger:
+        if tr.get("ac") == "STK" and tr.get("code") in ("BUY", "SELL"):
+            s = (tr.get("sym") or "").strip()
+            if s:
+                stk_trades_by_sym[s].append(tr)
+
+    def _txid_sort_key(tr):
+        raw = str(tr.get("txid") or "").strip()
+        try:
+            tid = int(raw)
+        except ValueError:
+            tid = 0
+        return (str(tr.get("dt") or tr.get("rd") or ""), tid)
+
+    def _final_round_metrics(trades):
+        ordered = sorted(trades, key=_txid_sort_key)
+        bal = 0.0
+        rnd_max = 0.0
+        rnd_sell_qty = 0.0
+        rnd_sell_proc = 0.0
+        rnd_last_exit = ""
+        last_complete = None
+        for tr in ordered:
+            qty = float(tr.get("qty") or 0.0)
+            px = float(tr.get("px") or 0.0)
+            bal = round(bal + qty, 6)
+            if bal > rnd_max:
+                rnd_max = bal
+            if tr.get("code") == "SELL" and qty < 0 and px > 0:
+                aq = abs(qty)
+                rnd_sell_qty += aq
+                rnd_sell_proc += aq * px
+                td = str(tr.get("dt") or tr.get("rd") or "")
+                if td > rnd_last_exit:
+                    rnd_last_exit = td
+            if abs(bal) < 1e-6:
+                if rnd_sell_qty > 0 and rnd_max > 0:
+                    last_complete = {
+                        "maxPos": rnd_max,
+                        "sellQty": rnd_sell_qty,
+                        "sellProc": rnd_sell_proc,
+                        "lastExit": rnd_last_exit,
+                    }
+                rnd_max = 0.0
+                rnd_sell_qty = 0.0
+                rnd_sell_proc = 0.0
+                rnd_last_exit = ""
+        # Fallback if position started before ledger window (never crossed 0 cleanly from BUY)
+        if last_complete is None and rnd_sell_qty > 0:
+            eff_max = rnd_max if rnd_max > 0 else rnd_sell_qty
+            last_complete = {
+                "maxPos": eff_max,
+                "sellQty": rnd_sell_qty,
+                "sellProc": rnd_sell_proc,
+                "lastExit": rnd_last_exit,
+            }
+        return last_complete
+
     open_stk_syms = {p["sym"].strip() for p in positions if p.get("ac") == "STK" and abs(p.get("qty", 0)) > 1e-6}
     closed_exits = []
     for sym, info in stk_sells.items():
         if sym in open_stk_syms or info["qty"] <= 0:
             continue
+        rnd = _final_round_metrics(stk_trades_by_sym.get(sym, []))
+        if rnd and rnd["sellQty"] > 0 and rnd["maxPos"] > 0:
+            round_avg_exit = round(rnd["sellProc"] / rnd["sellQty"], 4)
+            max_pos = round(rnd["maxPos"], 4)
+            last_exit = rnd["lastExit"] or info["lastExit"]
+        else:
+            round_avg_exit = round(info["proceeds"] / info["qty"], 4)
+            max_pos = round(info["qty"], 4)
+            last_exit = info["lastExit"]
         closed_exits.append({
             "sym": sym,
-            "lastExit": info["lastExit"],
-            "soldQty": round(info["qty"], 4),
-            "avgExitPx": round(info["proceeds"] / info["qty"], 4),
+            "lastExit": last_exit,
+            # soldQty carries maxPos so existing template.html computes (curPx - avgExitPx) * maxPos directly
+            "soldQty": max_pos,
+            "maxPos": max_pos,
+            "totalSoldQty": round(info["qty"], 4),
+            "avgExitPx": round_avg_exit,
+            "roundAvgExitPx": round_avg_exit,
             "realized": round(info["realized"], 2),
             "curPx": None,
             "curDate": "",
+            "missed": None,
         })
     closed_exits.sort(key=lambda x: x["lastExit"], reverse=True)
 
@@ -1029,6 +1104,10 @@ def fetch_closed_exit_quotes(closed_exits: list, max_items: int | None = None, p
         if q:
             item["curPx"] = q["price"]
             item["curDate"] = q["quoteDate"]
+            eff_qty = item.get("maxPos") or item.get("soldQty") or 0
+            eff_avg = item.get("roundAvgExitPx") or item.get("avgExitPx") or 0
+            if eff_qty > 0 and eff_avg > 0 and q.get("price"):
+                item["missed"] = round((q["price"] - eff_avg) * eff_qty, 2)
             ok += 1
             if q.get("quoteDate", "") < expected_dt:
                 stale.append(f"{sym}({q['quoteDate']})")
