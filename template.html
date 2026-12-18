@@ -1567,20 +1567,21 @@
         const isExp = state.expandedPos.has(symKey);
         const leftSub = p.ac === 'OPT'
           ? `${Math.abs(p.qty)} 张 · ${optSideDesc}`
-          : `${fmtNum(p.qty, 4)} 股 @ ${fmtUSD(p.effPx)}`;
+          : `${fmtNum(p.qty, 4)} 股 · 成本 ${fmtUSD(p.costPx)}`;
         mobileRows.push(`
           <div class="py-2.5 ${isStale ? 'pos-stale' : ''}" data-pos-sym="${symKey}">
             <button type="button" class="pos-mobile-toggle flex w-full items-center justify-between gap-2 text-left">
               <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-1.5 flex-wrap">
+                <div class="flex items-baseline gap-1.5 flex-wrap">
                   <span class="font-semibold text-sm text-main pos-val-muted">${displayTitle}</span>
+                  ${p.ac !== 'OPT' ? `<span class="text-[11px] font-normal tabular-nums" style="color:var(--muted);">${navWeight.toFixed(1)}%</span>` : ''}
                   ${staleBadgeHtml}
                 </div>
                 <div class="mt-0.5 text-[11px] text-subtle truncate">${leftSub}</div>
               </div>
               <div class="shrink-0 text-right mr-2">
                 <div class="privacy-val text-sm font-semibold text-main pos-val-muted">${fmtUSD(p.effVal)}</div>
-                <div class="text-[10.5px] text-subtle">${p.ac === 'OPT' ? '市值' : navWeight.toFixed(1) + '%'}</div>
+                <div class="text-[10.5px] text-subtle tabular-nums">${p.ac === 'OPT' ? '市值' : fmtUSD(p.effPx)}</div>
               </div>
               <div class="shrink-0 text-right min-w-[58px]">
                 <div class="privacy-val text-sm font-semibold ${pnlCls}">${pnlAmtTxt}</div>
