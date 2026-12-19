@@ -1196,6 +1196,111 @@ def fetch_closed_exit_quotes(closed_exits: list, max_items: int | None = None, p
     )
 
 
+def _load_prev_flex_marks(backups_dir: str, flex_dt: str) -> tuple[str, dict]:
+    """
+    Find the most recent backups/flex-YYYYMMDD.csv strictly older than flex_dt
+    and extract OpenPositions SUMMARY MarkPrice values keyed by stripped symbol.
+    """
+    target_dt = _norm_ymd(flex_dt)
+    if not backups_dir or not os.path.isdir(backups_dir) or not target_dt:
+        return "", {}
+    candidates = []
+    for fname in os.listdir(backups_dir):
+        m = re.match(r"^flex-(\d{8})\.csv$", fname)
+        if m and m.group(1) < target_dt:
+            candidates.append((m.group(1), os.path.join(backups_dir, fname)))
+    if not candidates:
+        return "", {}
+    candidates.sort(key=lambda x: x[0], reverse=True)
+    prev_dt, prev_path = candidates[0]
+    marks = {}
+    try:
+        with open(prev_path, "r", encoding="utf-8-sig") as f:
+            hdr = None
+            for row in csv.reader(f):
+                if not row:
+                    continue
+                if "MarkPrice" in row and "FifoPnlUnrealized" in row and "ReportDate" in row:
+                    hdr = row
+                    continue
+                if hdr and len(row) == len(hdr):
+                    d = dict(zip(hdr, row))
+                    if d.get("LevelOfDetail") == "SUMMARY" and _norm_ymd(d.get("ReportDate")) == prev_dt:
+                        sym = (d.get("Symbol") or "").strip()
+                        try:
+                            mp = float(d.get("MarkPrice") or 0)
+                        except (TypeError, ValueError):
+                            mp = 0.0
+                        if sym and mp > 0:
+                            marks[sym] = round(mp, 4)
+    except Exception as exc:
+        print(f"Warning: failed reading previous Flex marks from {prev_path}: {exc}")
+        return "", {}
+    return prev_dt, marks
+
+
+def backfill_prev_px(
+    positions: list,
+    flex_dt: str,
+    backups_dir: str = BACKUPS_DIR,
+    batch_quotes: dict | None = None,
+    existing_snapshot: dict | None = None,
+) -> list[str]:
+    """
+    Backfill prevPx for every open position (STK, ETF, OPT) WITHOUT overwriting
+    authoritative Flex px / val / unrPnl / qDate / qSrc.
+    Priority:
+      1) Previous trading day's official Flex MarkPrice from backups/flex-<prev>.csv
+      2) batch_quotes prevClose (same day) or price (older day)
+      3) Existing index.html snapshot prevPx (same day) or px (older day)
+    Returns list of open STK symbols still missing prevPx (if caller wants to fetch).
+    """
+    prev_dt, prev_marks = _load_prev_flex_marks(backups_dir, flex_dt)
+    ex_pos_map = (existing_snapshot or {}).get("positions", {})
+    filled_flex, filled_other, still_missing_stk = 0, 0, []
+    cur_dt = _norm_ymd(flex_dt)
+
+    for p in positions:
+        if p.get("prevPx") and float(p["prevPx"]) > 0:
+            continue
+        sym = (p.get("sym") or "").strip()
+        # Priority 1: official prior Flex MarkPrice
+        if sym in prev_marks and prev_marks[sym] > 0:
+            p["prevPx"] = prev_marks[sym]
+            filled_flex += 1
+            continue
+        # Priority 2: batch_quotes
+        q = (batch_quotes or {}).get(sym)
+        if q:
+            q_dt = _norm_ymd(q.get("quoteDate"))
+            if q_dt == cur_dt and q.get("prevClose") and float(q["prevClose"]) > 0:
+                p["prevPx"] = round(float(q["prevClose"]), 4)
+                filled_other += 1
+                continue
+            if q_dt and cur_dt and q_dt < cur_dt and q.get("price") and float(q["price"]) > 0:
+                p["prevPx"] = round(float(q["price"]), 4)
+                filled_other += 1
+                continue
+        # Priority 3: existing HTML snapshot
+        ex = ex_pos_map.get(sym)
+        if ex:
+            ex_dt = _norm_ymd(ex.get("qDate"))
+            if ex_dt == cur_dt and ex.get("prevPx") and float(ex["prevPx"]) > 0:
+                p["prevPx"] = round(float(ex["prevPx"]), 4)
+                filled_other += 1
+                continue
+            if ex_dt and cur_dt and ex_dt < cur_dt and ex.get("px") and float(ex["px"]) > 0:
+                p["prevPx"] = round(float(ex["px"]), 4)
+                filled_other += 1
+                continue
+        if p.get("ac") == "STK":
+            still_missing_stk.append(sym)
+
+    if prev_dt:
+        print(f"Backfilled prevPx from Flex ({prev_dt}): {filled_flex}/{len(positions)} positions (fallback: {filled_other}, missing STK: {len(still_missing_stk)}).")
+    return still_missing_stk
+
+
 def apply_quotes_to_payload(payload: dict, quotes: dict, existing_snapshot: dict | None = None) -> dict:
     """
     Overlay latest regular closing prices onto positions, NAV series, and Change in NAV.
@@ -1376,7 +1481,12 @@ def main():
         if flex_dt and flex_dt >= expected_dt:
             # Late run: IBKR Flex is authoritative for all open holdings, options, NAV, and PnL
             print(f"IBKR Flex ({flex_dt}) is up to date (>= {expected_dt}); keeping official Flex data for holdings/options/NAV/PnL.")
-            batch_quotes = fetch_yahoo_batch_closes(closed_syms, expected_dt=expected_dt) if closed_syms else {}
+            existing_snapshot = load_existing_html_quotes(OUTPUT_PATH)
+            missing_prev_stk = backfill_prev_px(positions, flex_dt, backups_dir=BACKUPS_DIR, existing_snapshot=existing_snapshot)
+            fetch_syms = sorted(set(closed_syms + missing_prev_stk))
+            batch_quotes = fetch_yahoo_batch_closes(fetch_syms, expected_dt=expected_dt) if fetch_syms else {}
+            if missing_prev_stk:
+                backfill_prev_px(positions, flex_dt, backups_dir=BACKUPS_DIR, batch_quotes=batch_quotes, existing_snapshot=existing_snapshot)
             payload["quoteSource"] = "Flex"
             payload["lastUpdatedUtc"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
             fetch_closed_exit_quotes(closed_exits, preloaded_batch=batch_quotes)
