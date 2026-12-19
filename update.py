@@ -771,6 +771,73 @@ def fetch_nasdaq_close(sym: str, need_prev_close: bool = True):
     return stale_fallback
 
 
+def _norm_ymd(val: str) -> str:
+    """Normalize date string to YYYYMMDD if possible, else empty string."""
+    digits = re.sub(r"[^0-9]", "", str(val or ""))
+    return digits[:8] if len(digits) >= 8 else ""
+
+
+def load_existing_html_quotes(output_path: str) -> dict:
+    """Load existing per-position (px, prevPx, qDate, qSrc) and navSeries from index.html for monotonic anti-regression."""
+    if not output_path or not os.path.exists(output_path):
+        return {"positions": {}, "navSeries": []}
+    try:
+        with open(output_path, "r", encoding="utf-8") as f:
+            html = f.read()
+        m = re.search(r"const\s+INITIAL_DATA\s*=\s*(\{.*?\});\s*</script>", html, re.S)
+        if not m:
+            m = re.search(r"INITIAL_DATA\s*=\s*(\{.*?\});", html, re.S)
+        if not m:
+            return {"positions": {}, "navSeries": []}
+        data = json.loads(m.group(1))
+        pos_map = {}
+        for p in data.get("positions", []):
+            sym = (p.get("sym") or "").strip()
+            qd = _norm_ymd(p.get("qDate") or data.get("cutoffDate") or "")
+            if sym and p.get("px") is not None and qd:
+                pos_map[sym] = {
+                    "px": float(p["px"]),
+                    "prevPx": p.get("prevPx"),
+                    "qDate": qd,
+                    "qSrc": p.get("qSrc") or "",
+                }
+        return {"positions": pos_map, "navSeries": data.get("navSeries", [])}
+    except Exception as exc:
+        print(f"Warning: could not read existing HTML snapshot ({exc}); proceeding without anti-regression cache.")
+        return {"positions": {}, "navSeries": []}
+
+
+def fetch_nasdaq_close_fast(sym: str, expected_dt: str, timeout: int = 8):
+    """Single fast Nasdaq historical official daily close lookup (strictly <= expected_dt, never intraday)."""
+    now_ny = datetime.datetime.now(NY_TZ)
+    from_dt = (now_ny.date() - datetime.timedelta(days=10)).strftime("%Y-%m-%d")
+    headers = nasdaq_headers()
+    for asset_class in ("stocks", "etf"):
+        hist_url = f"https://api.nasdaq.com/api/quote/{sym}/historical?assetclass={asset_class}&fromdate={from_dt}&limit=5"
+        try:
+            req = urllib.request.Request(hist_url, headers=headers)
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+            rows = (((body or {}).get("data") or {}).get("tradesTable") or {}).get("rows") or []
+            if not rows:
+                continue
+            for i, row in enumerate(rows):
+                close_px = parse_price_str(row.get("close"))
+                q_date = parse_nasdaq_date(row.get("date") or "")
+                if close_px and q_date and q_date <= expected_dt:
+                    prev_px = parse_price_str(rows[i + 1].get("close")) if (i + 1) < len(rows) else None
+                    return {
+                        "price": round(close_px, 4),
+                        "prevClose": round(prev_px, 4) if prev_px else None,
+                        "quoteDate": q_date,
+                        "source": "Nasdaq-Close",
+                    }
+        except Exception as exc:
+            print(f"  Nasdaq fallback skipped for {sym} ({asset_class}): {exc}")
+            return None
+    return None
+
+
 def _extract_closes_from_df(df, expected_dt: str):
     """Extract (close, prev_close, quote_date) from a yfinance OHLCV DataFrame, strictly <= expected_dt in NY_TZ."""
     if df is None or getattr(df, "empty", True):
@@ -926,6 +993,22 @@ def fetch_yahoo_batch_closes(symbols: list, expected_dt: str | None = None) -> d
                     results[sym] = rq
                 elif rq["quoteDate"] == prev["quoteDate"] and not prev.get("prevClose") and rq.get("prevClose"):
                     prev["prevClose"] = rq["prevClose"]
+
+    # Targeted Nasdaq fallback ONLY for symbols still lagging behind expected_close_dt
+    lagging_syms = [
+        sym for sym in clean_syms
+        if sym in results and results[sym].get("quoteDate", "") < expected_close_dt
+    ]
+    if lagging_syms:
+        print(f"Trying single fast Nasdaq official-close fallback (8s timeout) for {len(lagging_syms)} lagging symbols: {', '.join(lagging_syms)}")
+        for sym in lagging_syms:
+            nq = fetch_nasdaq_close_fast(sym, expected_close_dt, timeout=8)
+            if nq and nq.get("quoteDate", "") <= expected_close_dt:
+                prev = results.get(sym)
+                if not prev or nq["quoteDate"] > prev["quoteDate"]:
+                    results[sym] = nq
+                elif nq["quoteDate"] == prev["quoteDate"] and not prev.get("prevClose") and nq.get("prevClose"):
+                    prev["prevClose"] = nq["prevClose"]
 
     # Explicit STALE warnings (never silently mask lagged prices)
     stale_list = []
@@ -1113,50 +1196,109 @@ def fetch_closed_exit_quotes(closed_exits: list, max_items: int | None = None, p
     )
 
 
-def apply_quotes_to_payload(payload: dict, quotes: dict) -> dict:
-    """Overlay latest regular closing prices onto positions, NAV series, and Change in NAV."""
-    if not quotes:
-        return payload
-
+def apply_quotes_to_payload(payload: dict, quotes: dict, existing_snapshot: dict | None = None) -> dict:
+    """
+    Overlay latest regular closing prices onto positions, NAV series, and Change in NAV.
+    - Enforces monotonic anti-regression ([KEEP_NEWER]): never overwrites a holding's
+      existing fresher qDate with an older quoteDate (same-day upgrade IS allowed).
+    - Computes global cutoffDate strictly from Flex or open STK/ETF holdings so an
+      option quote defaulting to expected_dt never inflates cutoffDate ahead of stocks.
+    """
     nav_series = payload.get("navSeries", [])
     chg_series = payload.get("chgSeries", [])
     positions = payload.get("positions", [])
     if not nav_series or not positions:
         return payload
 
+    ex_pos_map = (existing_snapshot or {}).get("positions", {})
+    ex_nav_list = (existing_snapshot or {}).get("navSeries", [])
+
     flex_latest = nav_series[-1]
+    flex_dt = _norm_ymd(flex_latest["d"])
     flex_pos_sum = sum(p["val"] for p in positions)
 
     live_stk = 0.0
     live_opt = 0.0
-    latest_q_date = flex_latest["d"]
+    latest_stk_q_date = flex_dt
     sources_used = set()
+    any_applied = False
 
     for p in positions:
         sym = p["sym"].strip()
         mult = round(abs(p["val"] / (p["qty"] * p["px"]))) if (p["qty"] and p["px"]) else (100 if p["ac"] == "OPT" else 1)
         mult = max(mult, 1)
-        q = quotes.get(sym)
+
+        cand_px = p["px"]
+        cand_prev = p.get("prevPx")
+        cand_qd = _norm_ymd(p.get("qDate") or flex_dt)
+        cand_src = p.get("qSrc") or "Flex"
+
+        q = (quotes or {}).get(sym)
         if q:
-            eff_px = q["price"]
+            cand_px = q["price"]
+            cand_prev = q.get("prevClose")
+            cand_qd = _norm_ymd(q.get("quoteDate") or flex_dt)
+            cand_src = q["source"]
+
+        # Monotonic anti-regression lock: keep existing fresher quote if cand_qd < ex_qd
+        ex = ex_pos_map.get(sym)
+        ex_qd = _norm_ymd(ex.get("qDate")) if ex else ""
+        if ex and ex_qd and cand_qd and cand_qd < ex_qd:
+            eff_px = float(ex["px"])
+            eff_prev = ex.get("prevPx")
+            eff_qd = ex_qd
+            eff_src = ex.get("qSrc") or cand_src
+            print(f"  [KEEP_NEWER] {sym}: keeping {ex_qd} (${eff_px:.2f}) over stale {cand_qd} (${cand_px:.2f})")
             eff_val = round(p["qty"] * eff_px * mult, 4)
             delta = eff_val - p["val"]
             p["px"] = eff_px
-            p["prevPx"] = q.get("prevClose")
+            p["prevPx"] = eff_prev
             p["val"] = eff_val
             p["unrPnl"] = round(p["unrPnl"] + delta, 4)
-            p["qSrc"] = q["source"]
-            p["qDate"] = q.get("quoteDate") or flex_latest["d"]
-            sources_used.add(q["source"])
-            if q.get("quoteDate") and q["quoteDate"] > latest_q_date:
-                latest_q_date = q["quoteDate"]
+            p["qSrc"] = eff_src
+            p["qDate"] = eff_qd
+            sources_used.add(eff_src)
+            any_applied = True
+        elif q:
+            eff_val = round(p["qty"] * cand_px * mult, 4)
+            delta = eff_val - p["val"]
+            p["px"] = cand_px
+            p["prevPx"] = cand_prev
+            p["val"] = eff_val
+            p["unrPnl"] = round(p["unrPnl"] + delta, 4)
+            p["qSrc"] = cand_src
+            p["qDate"] = cand_qd
+            sources_used.add(cand_src)
+            any_applied = True
+        else:
+            p["qDate"] = cand_qd
+            if cand_src:
+                sources_used.add(cand_src)
+
         if p["ac"] == "OPT":
             live_opt += p["val"]
         else:
             live_stk += p["val"]
+            # Global cutoffDate advances strictly from open STK/ETF holdings (never OPT alone)
+            if p.get("qDate") and _norm_ymd(p["qDate"]) > latest_stk_q_date:
+                latest_stk_q_date = _norm_ymd(p["qDate"])
 
+    if not any_applied and not quotes:
+        return payload
+
+    latest_q_date = latest_stk_q_date
     live_pos_sum = sum(p["val"] for p in positions)
     nav_delta = round(live_pos_sum - flex_pos_sum, 4)
+
+    # Preserve any intermediate NAV days recorded in previous index.html between flex_dt and latest_q_date
+    if ex_nav_list:
+        existing_nav_dates = {_norm_ymd(x.get("d")) for x in nav_series}
+        for row in ex_nav_list:
+            rd = _norm_ymd(row.get("d"))
+            if rd and rd > flex_dt and rd < latest_q_date and rd not in existing_nav_dates:
+                nav_series.append(row)
+                existing_nav_dates.add(rd)
+        nav_series.sort(key=lambda x: _norm_ymd(x.get("d")))
 
     new_nav = {
         "d": latest_q_date,
@@ -1243,7 +1385,8 @@ def main():
             open_stk_syms = [p["sym"].strip() for p in positions if p.get("ac") == "STK" and p.get("sym")]
             batch_quotes = fetch_yahoo_batch_closes(open_stk_syms + closed_syms, expected_dt=expected_dt)
             quotes = fetch_market_quotes(positions, flex_date=flex_dt, preloaded_batch=batch_quotes)
-            payload = apply_quotes_to_payload(payload, quotes)
+            existing_snapshot = load_existing_html_quotes(OUTPUT_PATH)
+            payload = apply_quotes_to_payload(payload, quotes, existing_snapshot=existing_snapshot)
             fetch_closed_exit_quotes(closed_exits, preloaded_batch=batch_quotes)
 
         nav_s = payload.get("navSeries", [])
