@@ -1,11 +1,6 @@
 name: Daily IBKR Portfolio Update
 
 on:
-  schedule:
-    # Early run: 07:07 Beijing (23:07 UTC Mon-Fri) -> post-US-close yfinance valuation
-    - cron: '07 23 * * 1-5'
-    # Late run: 15:07 Beijing (07:07 UTC Tue-Sat) -> authoritative IBKR Flex reconciliation
-    - cron: '07 07 * * 2-6'
   workflow_dispatch:
 
 permissions:
