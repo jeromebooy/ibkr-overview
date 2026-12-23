@@ -1,6 +1,10 @@
 name: Daily IBKR Portfolio Update
 
 on:
+  schedule:
+    # Fallback safety net: 17:00 Beijing (09:00 UTC Tue-Sat), ~2h after 15:07 Flex run.
+    # Skips commit, artifact upload, and Pages deploy when data is already up to date.
+    - cron: '00 09 * * 2-6'
   workflow_dispatch:
 
 permissions:
@@ -15,6 +19,8 @@ concurrency:
 jobs:
   update-and-build:
     runs-on: ubuntu-latest
+    outputs:
+      should_deploy: ${{ steps.commit.outputs.should_deploy }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -38,37 +44,50 @@ jobs:
         run: |
           python update.py
 
-      - name: Archive sanitized Flex statement (14-day Artifact)
-        uses: actions/upload-artifact@v4
-        with:
-          name: flex-sanitized-${{ github.run_id }}
-          path: .flex-tmp/
-          retention-days: 14
-          if-no-files-found: ignore
-
       - name: Commit updated scrubbed ledger & caches (skip if unchanged)
+        id: commit
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add kay-ledger.csv prev-flex-marks.json latest-snapshot.json
           if git diff --staged --quiet; then
             echo "No financial data changes to commit."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+            fi
           else
             git commit -m "chore: daily portfolio update ($(date -u +'%Y-%m-%d %H:%M UTC'))"
             git pull --rebase --autostash origin main
             git push origin main
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Archive sanitized Flex statement (90-day Artifact)
+        if: steps.commit.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: flex-sanitized-${{ github.run_id }}
+          path: .flex-tmp/
+          retention-days: 90
+          if-no-files-found: ignore
+
       - name: Setup Pages
+        if: steps.commit.outputs.should_deploy == 'true'
         uses: actions/configure-pages@v5
 
       - name: Upload Pages artifact (dist/ only)
+        if: steps.commit.outputs.should_deploy == 'true'
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist
 
   deploy:
     needs: update-and-build
+    if: needs.update-and-build.outputs.should_deploy == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
