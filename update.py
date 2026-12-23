@@ -1109,7 +1109,100 @@ def _yf_date_window(expected_close_dt: str, lookback_days: int = 14) -> tuple[st
     return start_iso, end_iso
 
 
+def fetch_yahoo_chart_close(sym: str, expected_dt: str | None = None, timeout: int = 8):
+    """
+    Fetch official completed regular-session close directly from Yahoo Finance v8 chart API.
+    Handles Yahoo's overnight settlement window (~00:00-04:00 UTC) where the latest trading
+    day's bar temporarily has close=None while meta.regularMarketPrice + regularMarketTime
+    already hold the exact 16:00 ET official close. Strictly rejects intraday quotes.
+    """
+    now_ny = datetime.datetime.now(NY_TZ)
+    expected_close_dt = expected_dt or last_completed_us_trading_date(now_ny)
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        "Accept": "application/json",
+    }
+    for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
+        url = f"https://{host}/v8/finance/chart/{urllib.request.quote(sym)}?range=10d&interval=1d"
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+            results_arr = ((body or {}).get("chart") or {}).get("result") or []
+            if not results_arr:
+                return None
+            res = results_arr[0]
+            meta = res.get("meta") or {}
+            ts_list = res.get("timestamp") or []
+            closes = ((((res.get("indicators") or {}).get("quote") or [{}])[0]).get("close")) or []
+
+            valid = []
+            for t, c in zip(ts_list, closes):
+                if c is None:
+                    continue
+                try:
+                    fval = float(c)
+                except (TypeError, ValueError):
+                    continue
+                if fval <= 0:
+                    continue
+                dt_s = datetime.datetime.fromtimestamp(t, NY_TZ).strftime("%Y%m%d")
+                if dt_s <= expected_close_dt:
+                    valid.append((dt_s, round(fval, 4)))
+
+            # Check meta.regularMarketPrice (strictly completed regular session only)
+            rmp = meta.get("regularMarketPrice")
+            rmt = meta.get("regularMarketTime")
+            if rmp is not None and rmt:
+                try:
+                    rmp_val = float(rmp)
+                    rmt_ny = datetime.datetime.fromtimestamp(int(rmt), NY_TZ)
+                    rmt_d = rmt_ny.strftime("%Y%m%d")
+                    session_done = (
+                        rmt_ny.date() < now_ny.date()
+                        or (rmt_ny.hour, rmt_ny.minute) >= (16, 0)
+                        or (not is_us_regular_session_open(now_ny) and (now_ny - rmt_ny).total_seconds() >= 1800)
+                    )
+                    if rmp_val > 0 and rmt_d <= expected_close_dt and session_done:
+                        valid.append((rmt_d, round(rmp_val, 4)))
+                except (TypeError, ValueError):
+                    pass
+
+            if not valid:
+                return None
+
+            valid.sort(key=lambda x: x[0])
+            dedup = []
+            for dt_s, fval in valid:
+                if dedup and dedup[-1][0] == dt_s:
+                    dedup[-1] = (dt_s, fval)
+                else:
+                    dedup.append((dt_s, fval))
+
+            quote_date, close_px = dedup[-1]
+            prev_px = dedup[-2][1] if len(dedup) >= 2 else None
+            if not prev_px:
+                raw_prev = meta.get("previousClose") or meta.get("chartPreviousClose")
+                try:
+                    if raw_prev and float(raw_prev) > 0:
+                        prev_px = round(float(raw_prev), 4)
+                except (TypeError, ValueError):
+                    pass
+            return {
+                "price": close_px,
+                "prevClose": prev_px,
+                "quoteDate": quote_date,
+                "source": "yfinance-Close",
+            }
+        except Exception:
+            continue
+    return None
+
+
 def fetch_yahoo_close(sym: str, expected_dt: str | None = None):
+    q = fetch_yahoo_chart_close(sym, expected_dt=expected_dt)
+    if q:
+        return q
     try:
         import yfinance as yf
     except ImportError as exc:
@@ -1132,10 +1225,9 @@ def fetch_yahoo_batch_closes(
     priority_syms: set[str] | None = None,
 ) -> dict:
     """
-    Fetch official completed regular-session closes for all symbols in ONE multithreaded yf.download().
-    Uses explicit start/end dates (avoids post-00:00 UTC period='10d' bar drop).
-    Targeted per-symbol retry and parallel Nasdaq fallback are strictly scoped to priority_syms
-    (open holdings), preventing delisted/closed tickers (e.g. KMLI) from stalling CI runs.
+    Fetch official completed regular-session closes for all symbols in ONE multithreaded yf.download(),
+    followed by a fast parallel Yahoo v8 chart meta fallback for any symbols lagging due to Yahoo's
+    overnight close=None rollup window.
     """
     clean_syms = sorted(set(s.strip() for s in symbols if s and s.strip()))
     if not clean_syms:
@@ -1167,7 +1259,7 @@ def fetch_yahoo_batch_closes(
             group_by="ticker",
         )
     except Exception as exc:
-        print(f"Warning: yf.download() batch request failed ({exc}); will retry priority symbols.")
+        print(f"Warning: yf.download() batch request failed ({exc}); will retry via Yahoo chart API.")
 
     if batch_df is not None and not getattr(batch_df, "empty", True):
         cols = getattr(batch_df, "columns", None)
@@ -1195,15 +1287,18 @@ def fetch_yahoo_batch_closes(
     fresh_cnt = sum(1 for q in results.values() if q.get("quoteDate") == expected_close_dt)
     print(f"Batch yf.download() finished in {elapsed:.1f}s: {fresh_cnt}/{len(clean_syms)} fresh ({expected_close_dt}), {len(results)}/{len(clean_syms)} total.")
 
-    # Targeted single retry ONLY for priority (open) symbols missing or lagging
-    retry_targets = [
-        sym for sym in sorted(prio)
-        if sym in clean_syms and (sym not in results or results[sym].get("quoteDate", "") < expected_close_dt)
+    # Fast parallel Yahoo v8 chart meta recovery for symbols lagging behind expected_close_dt
+    # (includes all priority symbols + any non-delisted symbol present in batch results)
+    chart_targets = [
+        sym for sym in clean_syms
+        if (sym in prio and (sym not in results or results[sym].get("quoteDate", "") < expected_close_dt))
+        or (sym in results and results[sym].get("quoteDate", "") < expected_close_dt)
     ]
-    if retry_targets:
-        print(f"Performing parallel retry for {len(retry_targets)} priority symbols: {', '.join(retry_targets)}")
-        with ThreadPoolExecutor(max_workers=min(4, len(retry_targets))) as pool:
-            futs = {pool.submit(fetch_yahoo_close, sym, expected_close_dt): sym for sym in retry_targets}
+    if chart_targets:
+        t1 = time.time()
+        print(f"Recovering official closes via parallel Yahoo v8 chart meta for {len(chart_targets)} lagging symbols...")
+        with ThreadPoolExecutor(max_workers=min(8, len(chart_targets))) as pool:
+            futs = {pool.submit(fetch_yahoo_chart_close, sym, expected_close_dt, 8): sym for sym in chart_targets}
             for fut in as_completed(futs):
                 sym = futs[fut]
                 try:
@@ -1216,6 +1311,8 @@ def fetch_yahoo_batch_closes(
                         results[sym] = rq
                     elif rq["quoteDate"] == prev["quoteDate"] and not prev.get("prevClose") and rq.get("prevClose"):
                         prev["prevClose"] = rq["prevClose"]
+        fresh_after = sum(1 for q in results.values() if q.get("quoteDate") == expected_close_dt)
+        print(f"Yahoo v8 chart meta recovery finished in {time.time() - t1:.1f}s: {fresh_after}/{len(clean_syms)} fresh ({expected_close_dt}).")
 
     # Parallel fast Nasdaq fallback ONLY for priority (open) symbols still lagging
     lagging_prio = [
