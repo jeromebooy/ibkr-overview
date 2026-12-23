@@ -1,0 +1,79 @@
+name: Daily IBKR Portfolio Update
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: daily-portfolio-update
+  cancel-in-progress: false
+
+jobs:
+  update-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Update market quotes and build dist/
+        env:
+          IBKR_FLEX_TOKEN: ${{ secrets.IBKR_FLEX_TOKEN }}
+          IBKR_FLEX_QUERY_ID: ${{ secrets.IBKR_FLEX_QUERY_ID }}
+          FLEX_ARTIFACT_DIR: .flex-tmp
+        run: |
+          python update.py
+
+      - name: Archive sanitized Flex statement (14-day Artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: flex-sanitized-${{ github.run_id }}
+          path: .flex-tmp/
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Commit updated scrubbed ledger & caches (skip if unchanged)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add kay-ledger.csv prev-flex-marks.json latest-snapshot.json
+          if git diff --staged --quiet; then
+            echo "No financial data changes to commit."
+          else
+            git commit -m "chore: daily portfolio update ($(date -u +'%Y-%m-%d %H:%M UTC'))"
+            git pull --rebase --autostash origin main
+            git push origin main
+          fi
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact (dist/ only)
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: update-and-build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

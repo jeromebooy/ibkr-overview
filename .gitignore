@@ -1,0 +1,7 @@
+dist/
+.flex-tmp/
+backups/
+index.html
+__pycache__/
+*.pyc
+.DS_Store
