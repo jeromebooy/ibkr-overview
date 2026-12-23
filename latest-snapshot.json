@@ -1,8 +1,8 @@
 {
-  "contentHash": "57bae221ee58a57e41e431cdc51765ddb43786225fb96864fec9cdf0587e481c",
+  "contentHash": "a2f6e630315eddaecd8d7922f9e3453b1b88937bc4d68a75a2a01c4b8d562620",
   "cutoffDate": "20261221",
   "flexDate": "20261221",
-  "lastUpdatedUtc": "2026-12-23 02:19 UTC",
+  "lastUpdatedUtc": "2026-12-23 02:29 UTC",
   "navSeries": [
     {
       "cash": -745.7457,
@@ -160,10 +160,10 @@
       "qSrc": "Flex"
     },
     "NOW   270521P00100000": {
-      "prevPx": 25.3434,
-      "px": 25.4,
-      "qDate": "20261222",
-      "qSrc": "yfinance-Opt"
+      "prevPx": 24.8796,
+      "px": 25.3434,
+      "qDate": "20261221",
+      "qSrc": "Flex"
     },
     "NVDA": {
       "prevPx": 141.22,
