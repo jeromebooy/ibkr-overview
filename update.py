@@ -1060,8 +1060,14 @@ def _extract_closes_from_df(df, expected_dt: str):
 
     idx = closes.index
     try:
-        idx_ny = idx.tz_convert(NY_TZ) if getattr(idx, "tz", None) is not None else idx
-        date_strs = idx_ny.strftime("%Y%m%d")
+        if getattr(idx, "tz", None) is not None:
+            # Daily bars stamped at 00:00:00 UTC must NOT be shifted back 1 day to 19:00 ET
+            if all((t.hour == 0 and t.minute == 0 and t.second == 0) for t in idx):
+                date_strs = idx.strftime("%Y%m%d")
+            else:
+                date_strs = idx.tz_convert(NY_TZ).strftime("%Y%m%d")
+        else:
+            date_strs = idx.strftime("%Y%m%d")
     except Exception:
         date_strs = [str(x)[:10].replace("-", "") for x in idx]
 
@@ -1095,6 +1101,14 @@ def _extract_closes_from_df(df, expected_dt: str):
     }
 
 
+def _yf_date_window(expected_close_dt: str, lookback_days: int = 14) -> tuple[str, str]:
+    """Return explicit (start, end) ISO dates covering expected_close_dt (+2d buffer for exclusive end)."""
+    d_end = datetime.datetime.strptime(expected_close_dt, "%Y%m%d").date()
+    start_iso = (d_end - datetime.timedelta(days=lookback_days)).strftime("%Y-%m-%d")
+    end_iso = (d_end + datetime.timedelta(days=2)).strftime("%Y-%m-%d")
+    return start_iso, end_iso
+
+
 def fetch_yahoo_close(sym: str, expected_dt: str | None = None):
     try:
         import yfinance as yf
@@ -1103,8 +1117,9 @@ def fetch_yahoo_close(sym: str, expected_dt: str | None = None):
         return None
 
     expected_close_dt = expected_dt or last_completed_us_trading_date()
+    start_iso, end_iso = _yf_date_window(expected_close_dt)
     try:
-        hist = yf.Ticker(sym).history(period="10d", auto_adjust=False)
+        hist = yf.Ticker(sym).history(start=start_iso, end=end_iso, auto_adjust=False)
         return _extract_closes_from_df(hist, expected_close_dt)
     except Exception as exc:
         print(f"Warning: yfinance retry failed for {sym}: {exc}")
@@ -1118,6 +1133,7 @@ def fetch_yahoo_batch_closes(
 ) -> dict:
     """
     Fetch official completed regular-session closes for all symbols in ONE multithreaded yf.download().
+    Uses explicit start/end dates (avoids post-00:00 UTC period='10d' bar drop).
     Targeted per-symbol retry and parallel Nasdaq fallback are strictly scoped to priority_syms
     (open holdings), preventing delisted/closed tickers (e.g. KMLI) from stalling CI runs.
     """
@@ -1126,6 +1142,7 @@ def fetch_yahoo_batch_closes(
         return {}
 
     expected_close_dt = expected_dt or last_completed_us_trading_date()
+    start_iso, end_iso = _yf_date_window(expected_close_dt)
     prio = set(s.strip() for s in (priority_syms or []) if s and s.strip())
 
     try:
@@ -1134,14 +1151,15 @@ def fetch_yahoo_batch_closes(
         print(f"Warning: yfinance not available for batch download: {exc}")
         return {}
 
-    print(f"Batch downloading official closes via yf.download() for {len(clean_syms)} symbols (cutoff <= {expected_close_dt})...")
+    print(f"Batch downloading official closes via yf.download() for {len(clean_syms)} symbols ({start_iso}..{end_iso}, cutoff <= {expected_close_dt})...")
     t0 = time.time()
     results = {}
     batch_df = None
     try:
         batch_df = yf.download(
             tickers=clean_syms if len(clean_syms) > 1 else clean_syms[0],
-            period="10d",
+            start=start_iso,
+            end=end_iso,
             interval="1d",
             auto_adjust=False,
             threads=True,
