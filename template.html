@@ -42,7 +42,7 @@
       --glass-bg: rgba(24, 24, 30, 0.56);
       --glass-border: rgba(255, 255, 255, 0.11);
       --glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.09);
-      --glass-sticky: rgba(11, 11, 12, 0.96);
+      --glass-sticky: #0B0B0C;
       --popover-bg: rgba(22, 22, 28, 0.92);
       --tooltip-bg: rgba(18, 18, 24, 0.97);
     }
@@ -80,7 +80,7 @@
       --glass-bg: rgba(255, 255, 255, 0.72);
       --glass-border: rgba(255, 255, 255, 0.90);
       --glass-shadow: 0 10px 28px rgba(15, 23, 42, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.95);
-      --glass-sticky: rgba(242, 244, 248, 0.96);
+      --glass-sticky: #F2F4F8;
       --popover-bg: rgba(255, 255, 255, 0.92);
       --tooltip-bg: rgba(255, 255, 255, 0.97);
     }
@@ -1960,8 +1960,8 @@
       const greenBg = 'var(--up-bg)';
       const redBg = 'var(--down-bg)';
 
-      const stickyLeftStyle = 'position:sticky; left:0; z-index:2; background:var(--glass-sticky); border-right:1px solid var(--row-divider);';
-      const stickyRightStyle = 'position:sticky; right:0; z-index:2; background:var(--glass-sticky); border-left:1px solid var(--row-divider);';
+      const stickyLeftStyle = 'position:sticky; left:0; z-index:3; background-color:var(--glass-sticky); border-right:1px solid var(--row-divider);';
+      const stickyRightStyle = 'position:sticky; right:0; z-index:3; background-color:var(--glass-sticky); border-left:1px solid var(--row-divider); box-shadow:-8px 0 12px -8px rgba(0,0,0,0.45);';
       const headerCells = monthNames.map(mn => `<th class="px-1.5 py-2 text-center text-[11px] font-medium tracking-wider text-subtle">${mn}</th>`).join('');
 
       const yearRowsHtml = years.map(y => {
@@ -2669,7 +2669,15 @@
       document.getElementById('m-btn-theme').addEventListener('click', () => { state.theme = state.theme === 'dark' ? 'light' : 'dark'; applyPreferences(); });
       document.getElementById('m-btn-settings').addEventListener('click', () => { mobileMenu.classList.add('hidden'); toggleModal('settings-modal', true); });
 
-      // Risk alert expand/collapse
+      // Risk alert expand/collapse + responsive overflow cue
+      const syncRiskOverflow = () => {
+        const txtEl = document.getElementById('risk-alert-text');
+        const toggleIcon = document.getElementById('risk-alert-toggle-icon');
+        if (!txtEl || !toggleIcon) return;
+        const overflows = txtEl.scrollWidth > txtEl.clientWidth + 2;
+        toggleIcon.classList.toggle('hidden', !state.alertExpanded && !overflows);
+      };
+      window.addEventListener('resize', syncRiskOverflow);
       document.getElementById('risk-alert-bar').addEventListener('click', () => {
         const icon = document.getElementById('risk-alert-toggle-icon');
         if (icon && icon.classList.contains('hidden') && !state.alertExpanded) return;

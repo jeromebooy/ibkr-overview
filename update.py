@@ -1561,8 +1561,9 @@ def apply_quotes_to_payload(payload: dict, quotes: dict, existing_snapshot: dict
     latest_stk_q_date = flex_dt
     sources_used = set()
     any_newer = False
+    updated_positions = [dict(p) for p in positions]
 
-    for p in positions:
+    for p in updated_positions:
         sym = p["sym"].strip()
         mult = int(p.get("mult") or 0)
         if mult <= 0:
@@ -1631,8 +1632,10 @@ def apply_quotes_to_payload(payload: dict, quotes: dict, existing_snapshot: dict
                 latest_stk_q_date = _norm_ymd(p["qDate"])
 
     if not any_newer or latest_stk_q_date <= flex_dt:
-        # No open STK/ETF quote is strictly newer than Flex: keep Flex authoritative
+        # No open STK/ETF quote is strictly newer than Flex: keep Flex authoritative without partial OPT mutation
         return payload
+
+    payload["positions"] = updated_positions
 
     latest_q_date = latest_stk_q_date
     stk_delta = round(live_stk - flex_stk_sum, 4)
