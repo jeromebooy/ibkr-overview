@@ -1,8 +1,8 @@
 {
-  "contentHash": "7d0a0637e3fae06f5fa32cbe0aa19cab9b1150faa9b7bc7dbb510c696e5e75a6",
+  "contentHash": "eea247f15e575b8256d7c63f607a6a0b9f107584dfb297dfac17bb29ae006335",
   "cutoffDate": "20261222",
-  "flexDate": "20261221",
-  "lastUpdatedUtc": "2026-12-23 02:34 UTC",
+  "flexDate": "20261222",
+  "lastUpdatedUtc": "2026-12-23 14:41 UTC",
   "navSeries": [
     {
       "cash": -745.7457,
@@ -134,10 +134,10 @@
       "cash": -11800.3527,
       "d": "20261222",
       "divAccr": 43.84,
-      "intAccr": -26.57,
-      "opt": -2540.0,
-      "stk": 44992.1715,
-      "tot": 30669.0888
+      "intAccr": -27.92,
+      "opt": -2555.32,
+      "stk": 44992.17,
+      "tot": 30652.4173
     }
   ],
   "positions": {
@@ -145,44 +145,44 @@
       "prevPx": 285.87,
       "px": 286.02,
       "qDate": "20261222",
-      "qSrc": "yfinance-Close"
+      "qSrc": "Flex"
     },
     "META": {
       "prevPx": 722.49,
       "px": 732.04,
       "qDate": "20261222",
-      "qSrc": "yfinance-Close"
+      "qSrc": "Flex"
     },
     "MSFT": {
       "prevPx": 458.76,
       "px": 458.91,
       "qDate": "20261222",
-      "qSrc": "yfinance-Close"
+      "qSrc": "Flex"
     },
     "NOW   270521P00100000": {
       "prevPx": 25.3434,
-      "px": 25.4,
+      "px": 25.5532,
       "qDate": "20261222",
-      "qSrc": "yfinance-Opt"
+      "qSrc": "Flex"
     },
     "NVDA": {
       "prevPx": 141.44,
       "px": 134.93,
       "qDate": "20261222",
-      "qSrc": "yfinance-Close"
+      "qSrc": "Flex"
     },
     "RKLB": {
       "prevPx": 61.12,
       "px": 56.24,
       "qDate": "20261222",
-      "qSrc": "yfinance-Close"
+      "qSrc": "Flex"
     },
     "SMH": {
       "prevPx": 465.93,
       "px": 443.85,
       "qDate": "20261222",
-      "qSrc": "yfinance-Close"
+      "qSrc": "Flex"
     }
   },
-  "quoteSource": "yfinance-Close + yfinance-Opt"
+  "quoteSource": "Flex"
 }
