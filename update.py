@@ -181,6 +181,17 @@ def last_completed_us_trading_date(now_ny: datetime.datetime | None = None) -> s
     return d.strftime("%Y%m%d")
 
 
+def previous_us_trading_date(ymd: str) -> str:
+    """Return the NYSE trading day immediately preceding ymd (YYYYMMDD)."""
+    norm = _norm_ymd(ymd)
+    if not norm:
+        return ""
+    d = datetime.datetime.strptime(norm, "%Y%m%d").date() - datetime.timedelta(days=1)
+    while not is_us_trading_day(d):
+        d -= datetime.timedelta(days=1)
+    return d.strftime("%Y%m%d")
+
+
 def is_us_regular_session_open(now_ny: datetime.datetime | None = None) -> bool:
     """Return True if NYSE regular trading session (09:30-16:05 ET on a trading day) is active."""
     now_ny = now_ny or datetime.datetime.now(NY_TZ)
@@ -1092,7 +1103,8 @@ def _extract_closes_from_df(df, expected_dt: str):
             dedup.append((dt_s, fval))
 
     quote_date, close_px = dedup[-1]
-    prev_px = dedup[-2][1] if len(dedup) >= 2 else None
+    exp_prev_dt = previous_us_trading_date(quote_date)
+    prev_px = dedup[-2][1] if (len(dedup) >= 2 and (not exp_prev_dt or dedup[-2][0] == exp_prev_dt)) else None
     return {
         "price": round(close_px, 4),
         "prevClose": round(prev_px, 4) if prev_px and prev_px > 0 else None,
@@ -1180,7 +1192,8 @@ def fetch_yahoo_chart_close(sym: str, expected_dt: str | None = None, timeout: i
                     dedup.append((dt_s, fval))
 
             quote_date, close_px = dedup[-1]
-            prev_px = dedup[-2][1] if len(dedup) >= 2 else None
+            exp_prev_dt = previous_us_trading_date(quote_date)
+            prev_px = dedup[-2][1] if (len(dedup) >= 2 and (not exp_prev_dt or dedup[-2][0] == exp_prev_dt)) else None
             if not prev_px:
                 raw_prev = meta.get("previousClose") or meta.get("chartPreviousClose")
                 try:
@@ -1680,10 +1693,14 @@ def apply_quotes_to_payload(payload: dict, quotes: dict, existing_snapshot: dict
             # Guard: NEVER override settled Flex valuations with same-day or older third-party quotes
             if q_qd and q_qd > flex_dt:
                 cand_px = q["price"]
-                cand_prev = q.get("prevClose")
-                if not cand_prev and flex_px > 0:
-                    # Preserve prior settled Flex mark price as prevPx (especially critical for options!)
+                expected_prev_dt = previous_us_trading_date(q_qd)
+                if flex_dt == expected_prev_dt and flex_px > 0:
+                    # Authoritative prior-trading-day IBKR Flex mark price (immune to Yahoo missing-bar skips!)
                     cand_prev = flex_px
+                else:
+                    cand_prev = q.get("prevClose")
+                    if not cand_prev and flex_px > 0:
+                        cand_prev = flex_px
                 cand_qd = q_qd
                 cand_src = q["source"]
 
@@ -1692,7 +1709,11 @@ def apply_quotes_to_payload(payload: dict, quotes: dict, existing_snapshot: dict
         ex_qd = _norm_ymd(ex.get("qDate")) if ex else ""
         if ex and ex_qd and ex_qd > flex_dt and cand_qd < ex_qd:
             eff_px = float(ex["px"])
-            eff_prev = ex.get("prevPx") or (flex_px if flex_px > 0 else None)
+            expected_prev_dt = previous_us_trading_date(ex_qd)
+            if flex_dt == expected_prev_dt and flex_px > 0:
+                eff_prev = flex_px
+            else:
+                eff_prev = ex.get("prevPx") or (flex_px if flex_px > 0 else None)
             eff_qd = ex_qd
             eff_src = ex.get("qSrc") or cand_src
             print(f"  [KEEP_NEWER] {sym}: keeping {ex_qd} (${eff_px:.2f}) over stale {cand_qd} (${cand_px:.2f})")
