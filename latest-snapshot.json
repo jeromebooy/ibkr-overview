@@ -1,8 +1,8 @@
 {
-  "contentHash": "5d038a16ed02e14534c6b8f7824f8b64366ae68d006f084cd40c6cbefa9845bf",
+  "contentHash": "f7fe3ef96f10fc1fe1e3f3d8fa6214cf67d0bd16fb91ca0a9248d92ac7efad40",
   "cutoffDate": "20261224",
-  "flexDate": "20261223",
-  "lastUpdatedUtc": "2026-12-24 23:09 UTC",
+  "flexDate": "20261224",
+  "lastUpdatedUtc": "2026-12-25 07:08 UTC",
   "navSeries": [
     {
       "cash": -5113.1374,
@@ -134,10 +134,10 @@
       "cash": -17624.2131,
       "d": "20261224",
       "divAccr": 0.0,
-      "intAccr": -29.77,
-      "opt": -2427.5,
-      "stk": 52740.8278,
-      "tot": 32659.3447
+      "intAccr": -31.61,
+      "opt": -2441.34,
+      "stk": 52740.83,
+      "tot": 32643.6669
     }
   ],
   "positions": {
@@ -145,50 +145,50 @@
       "prevPx": 285.5,
       "px": 289.2,
       "qDate": "20261224",
-      "qSrc": "yfinance-Close"
+      "qSrc": "Flex"
     },
     "META": {
       "prevPx": 730.22,
       "px": 736.89,
       "qDate": "20261224",
-      "qSrc": "yfinance-Close"
+      "qSrc": "Flex"
     },
     "MSFT": {
       "prevPx": 460.21,
       "px": 466.63,
       "qDate": "20261224",
-      "qSrc": "yfinance-Close"
+      "qSrc": "Flex"
     },
     "NOW   270521P00100000": {
       "prevPx": 25.3986,
-      "px": 24.275,
+      "px": 24.4134,
       "qDate": "20261224",
-      "qSrc": "yfinance-Opt"
+      "qSrc": "Flex"
     },
     "NVDA": {
       "prevPx": 140.81,
       "px": 141.83,
       "qDate": "20261224",
-      "qSrc": "yfinance-Close"
+      "qSrc": "Flex"
     },
     "ORCL": {
       "prevPx": 117.82,
       "px": 120.04,
       "qDate": "20261224",
-      "qSrc": "yfinance-Close"
+      "qSrc": "Flex"
     },
     "RKLB": {
       "prevPx": 57.395,
       "px": 56.44,
       "qDate": "20261224",
-      "qSrc": "yfinance-Close"
+      "qSrc": "Flex"
     },
     "SMH": {
       "prevPx": 451.68,
       "px": 448.65,
       "qDate": "20261224",
-      "qSrc": "yfinance-Close"
+      "qSrc": "Flex"
     }
   },
-  "quoteSource": "yfinance-Close + yfinance-Opt"
+  "quoteSource": "Flex"
 }
