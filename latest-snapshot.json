@@ -1,18 +1,9 @@
 {
-  "contentHash": "d3bdc7ae734597b7ed7ad3ed83439898f00f7d4ed27cc118576fa5bc827d198b",
-  "cutoffDate": "20261224",
-  "flexDate": "20261224",
-  "lastUpdatedUtc": "2026-12-25 23:08 UTC",
+  "contentHash": "78b04269c66ebaccd8eade1df998fb2856e9fbf2c3a00e3dec98d96d65bdfced",
+  "cutoffDate": "20261225",
+  "flexDate": "20261225",
+  "lastUpdatedUtc": "2026-12-26 07:08 UTC",
   "navSeries": [
-    {
-      "cash": -5113.1374,
-      "d": "20261204",
-      "divAccr": 38.33,
-      "intAccr": -1.17,
-      "opt": 0.0,
-      "stk": 36254.53,
-      "tot": 31178.5526
-    },
     {
       "cash": -9419.9859,
       "d": "20261207",
@@ -138,55 +129,64 @@
       "opt": -2441.34,
       "stk": 52740.83,
       "tot": 32643.6669
+    },
+    {
+      "cash": -17624.2131,
+      "d": "20261225",
+      "divAccr": 0.0,
+      "intAccr": -31.61,
+      "opt": -2441.34,
+      "stk": 52740.83,
+      "tot": 32643.6669
     }
   ],
   "positions": {
     "GOOG": {
-      "prevPx": 285.5,
+      "prevPx": 289.2,
       "px": 289.2,
-      "qDate": "20261224",
+      "qDate": "20261225",
       "qSrc": "Flex"
     },
     "META": {
-      "prevPx": 730.22,
+      "prevPx": 736.89,
       "px": 736.89,
-      "qDate": "20261224",
+      "qDate": "20261225",
       "qSrc": "Flex"
     },
     "MSFT": {
-      "prevPx": 460.21,
+      "prevPx": 466.63,
       "px": 466.63,
-      "qDate": "20261224",
+      "qDate": "20261225",
       "qSrc": "Flex"
     },
     "NOW   270521P00100000": {
-      "prevPx": 25.3986,
+      "prevPx": 24.4134,
       "px": 24.4134,
-      "qDate": "20261224",
+      "qDate": "20261225",
       "qSrc": "Flex"
     },
     "NVDA": {
-      "prevPx": 140.81,
+      "prevPx": 141.83,
       "px": 141.83,
-      "qDate": "20261224",
+      "qDate": "20261225",
       "qSrc": "Flex"
     },
     "ORCL": {
-      "prevPx": 117.82,
+      "prevPx": 120.04,
       "px": 120.04,
-      "qDate": "20261224",
+      "qDate": "20261225",
       "qSrc": "Flex"
     },
     "RKLB": {
-      "prevPx": 57.395,
+      "prevPx": 56.44,
       "px": 56.44,
-      "qDate": "20261224",
+      "qDate": "20261225",
       "qSrc": "Flex"
     },
     "SMH": {
-      "prevPx": 451.68,
+      "prevPx": 448.65,
       "px": 448.65,
-      "qDate": "20261224",
+      "qDate": "20261225",
       "qSrc": "Flex"
     }
   },
