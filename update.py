@@ -62,6 +62,16 @@ NYSE_HOLIDAYS = {
     "20300619", "20300704", "20300902", "20301128", "20301225",
 }
 
+# Official NYSE 13:00 ET early-close trading days (2025-2030, 3 hours early)
+NYSE_EARLY_CLOSES = {
+    "20250703", "20251128", "20251224",
+    "20261127", "20261224",
+    "20271126",
+    "20280703", "20281124",
+    "20290703", "20291123", "20291224",
+    "20300703", "20301129", "20301224",
+}
+
 USED_SECTION_NAMES = {
     "AccountInformation",
     "EquitySummaryInBase",
@@ -170,11 +180,16 @@ def is_us_trading_day(d: datetime.date) -> bool:
     return d.weekday() < 5 and d.strftime("%Y%m%d") not in NYSE_HOLIDAYS
 
 
+def us_regular_close_cutoff(d: datetime.date) -> tuple[int, int]:
+    """Return regular session close cutoff (hour, minute) in ET: 13:05 on early-close days, else 16:05."""
+    return (13, 5) if d.strftime("%Y%m%d") in NYSE_EARLY_CLOSES else (16, 5)
+
+
 def last_completed_us_trading_date(now_ny: datetime.datetime | None = None) -> str:
-    """Return the most recent completed NYSE trading day (strictly after 16:05 ET for today)."""
+    """Return the most recent completed NYSE trading day (strictly after close+5m ET for today)."""
     now_ny = now_ny or datetime.datetime.now(NY_TZ)
     d = now_ny.date()
-    if is_us_trading_day(d) and (now_ny.hour, now_ny.minute) < (16, 5):
+    if is_us_trading_day(d) and (now_ny.hour, now_ny.minute) < us_regular_close_cutoff(d):
         d -= datetime.timedelta(days=1)
     while not is_us_trading_day(d):
         d -= datetime.timedelta(days=1)
@@ -193,12 +208,13 @@ def previous_us_trading_date(ymd: str) -> str:
 
 
 def is_us_regular_session_open(now_ny: datetime.datetime | None = None) -> bool:
-    """Return True if NYSE regular trading session (09:30-16:05 ET on a trading day) is active."""
+    """Return True if NYSE regular trading session (09:30-close+5m ET on a trading day) is active."""
     now_ny = now_ny or datetime.datetime.now(NY_TZ)
-    if not is_us_trading_day(now_ny.date()):
+    d = now_ny.date()
+    if not is_us_trading_day(d):
         return False
     hm = (now_ny.hour, now_ny.minute)
-    return (9, 30) <= hm < (16, 5)
+    return (9, 30) <= hm < us_regular_close_cutoff(d)
 
 
 def mask_account_id(raw_id: str) -> str:

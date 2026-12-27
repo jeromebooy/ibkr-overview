@@ -373,6 +373,36 @@
       padding: 14px 15px;
       background: transparent;
     }
+    .holiday-badge {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 999px;
+      padding: 1.5px 7px;
+      font-size: 10.5px;
+      font-weight: 600;
+      line-height: 1.25;
+      white-space: nowrap;
+    }
+    .holiday-badge-closed {
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.32);
+      color: #F87171;
+    }
+    [data-theme="light"] .holiday-badge-closed {
+      background: rgba(220, 38, 38, 0.09);
+      border-color: rgba(220, 38, 38, 0.28);
+      color: #B91C1C;
+    }
+    .holiday-badge-early {
+      background: rgba(245, 158, 11, 0.15);
+      border: 1px solid rgba(245, 158, 11, 0.34);
+      color: #FBBF24;
+    }
+    [data-theme="light"] .holiday-badge-early {
+      background: rgba(217, 119, 6, 0.10);
+      border-color: rgba(217, 119, 6, 0.30);
+      color: #B45309;
+    }
 
     .ui-seg,
     div.inline-flex.rounded-lg.p-0\.5.hairline-box.bg-surface {
@@ -656,14 +686,27 @@
         <div id="recent-trades-list" class="border-t tabular-nums" style="border-color: var(--row-divider);"></div>
       </div>
 
-      <!-- Next Event Reminder Box (configured via NEXT_EVENT_CONFIG) -->
+      <!-- Next Event Reminder Box (NYSE Holiday Schedule + NEXT_EVENT_CONFIG) -->
       <div id="event-card-wrap">
         <div class="event-card">
-          <div class="flex items-baseline justify-between gap-3 mb-2">
-            <span id="event-card-title" class="text-sm font-semibold text-main"></span>
-            <span id="event-card-date" class="text-xs font-semibold whitespace-nowrap" style="color: var(--port);"></span>
+          <div id="event-holiday-section" class="hidden">
+            <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-1.5">
+              <div class="flex flex-wrap items-center gap-2 min-w-0">
+                <span id="event-holiday-title" class="text-sm font-semibold text-main"></span>
+                <span id="event-holiday-badge" class="holiday-badge"></span>
+              </div>
+              <span id="event-holiday-date" class="text-xs font-semibold tabular-nums whitespace-nowrap" style="color: var(--port);"></span>
+            </div>
+            <p id="event-holiday-body" class="m-0 text-xs leading-relaxed text-muted"></p>
+            <p id="event-holiday-next" class="hidden m-0 mt-1.5 text-[11px] leading-relaxed text-subtle tabular-nums"></p>
           </div>
-          <p id="event-card-body" class="m-0 text-xs leading-relaxed text-muted"></p>
+          <div id="event-custom-section" class="hidden">
+            <div class="flex items-baseline justify-between gap-3 mb-2">
+              <span id="event-card-title" class="text-sm font-semibold text-main"></span>
+              <span id="event-card-date" class="text-xs font-semibold whitespace-nowrap" style="color: var(--port);"></span>
+            </div>
+            <p id="event-card-body" class="m-0 text-xs leading-relaxed text-muted"></p>
+          </div>
         </div>
       </div>
     </section>
@@ -1084,6 +1127,66 @@
       dateLabel: '2027 Q1',
       body: '关注当前持仓（GOOG、META、MSFT、NVDA、RKLB、NOW 期权）的新一季财报与指引发布窗口。'
     };
+
+    // 美股（NYSE）非周末节假日休市与提前收盘安排（2026–2030 官方日历）
+    // type: 'closed' 全天休市 | 'early' 提前收盘（默认提前 3 小时，美东 13:00 收盘）
+    const NYSE_MARKET_EVENTS = [
+      // 2026
+      { d: '2026-12-24', name: '平安夜', type: 'early', earlyHours: 3, closeET: '13:00', closeBJT: '次日 02:00' },
+      { d: '2026-12-25', name: '圣诞节', type: 'closed' },
+      // 2027
+      { d: '2027-01-01', name: '元旦', type: 'closed' },
+      { d: '2027-01-18', name: '马丁·路德·金纪念日', type: 'closed' },
+      { d: '2027-02-15', name: '总统日', type: 'closed' },
+      { d: '2027-03-26', name: '耶稣受难日', type: 'closed' },
+      { d: '2027-05-31', name: '阵亡将士纪念日', type: 'closed' },
+      { d: '2027-06-18', name: '六月节补休', type: 'closed' },
+      { d: '2027-07-05', name: '独立日补休', type: 'closed' },
+      { d: '2027-09-06', name: '劳动节', type: 'closed' },
+      { d: '2027-11-25', name: '感恩节', type: 'closed' },
+      { d: '2027-11-26', name: '感恩节次日', type: 'early', earlyHours: 3, closeET: '13:00', closeBJT: '次日 02:00' },
+      { d: '2027-12-24', name: '圣诞节补休', type: 'closed' },
+      // 2028（2028-01-01 为周六，NYSE 不设元旦休市日）
+      { d: '2028-01-17', name: '马丁·路德·金纪念日', type: 'closed' },
+      { d: '2028-02-21', name: '总统日', type: 'closed' },
+      { d: '2028-04-14', name: '耶稣受难日', type: 'closed' },
+      { d: '2028-05-29', name: '阵亡将士纪念日', type: 'closed' },
+      { d: '2028-06-19', name: '六月节', type: 'closed' },
+      { d: '2028-07-03', name: '独立日前夕', type: 'early', earlyHours: 3, closeET: '13:00', closeBJT: '次日 01:00' },
+      { d: '2028-07-04', name: '独立日', type: 'closed' },
+      { d: '2028-09-04', name: '劳动节', type: 'closed' },
+      { d: '2028-11-23', name: '感恩节', type: 'closed' },
+      { d: '2028-11-24', name: '感恩节次日', type: 'early', earlyHours: 3, closeET: '13:00', closeBJT: '次日 02:00' },
+      { d: '2028-12-25', name: '圣诞节', type: 'closed' },
+      // 2029
+      { d: '2029-01-01', name: '元旦', type: 'closed' },
+      { d: '2029-01-15', name: '马丁·路德·金纪念日', type: 'closed' },
+      { d: '2029-02-19', name: '总统日', type: 'closed' },
+      { d: '2029-03-30', name: '耶稣受难日', type: 'closed' },
+      { d: '2029-05-28', name: '阵亡将士纪念日', type: 'closed' },
+      { d: '2029-06-19', name: '六月节', type: 'closed' },
+      { d: '2029-07-03', name: '独立日前夕', type: 'early', earlyHours: 3, closeET: '13:00', closeBJT: '次日 01:00' },
+      { d: '2029-07-04', name: '独立日', type: 'closed' },
+      { d: '2029-09-03', name: '劳动节', type: 'closed' },
+      { d: '2029-11-22', name: '感恩节', type: 'closed' },
+      { d: '2029-11-23', name: '感恩节次日', type: 'early', earlyHours: 3, closeET: '13:00', closeBJT: '次日 02:00' },
+      { d: '2029-12-24', name: '平安夜', type: 'early', earlyHours: 3, closeET: '13:00', closeBJT: '次日 02:00' },
+      { d: '2029-12-25', name: '圣诞节', type: 'closed' },
+      // 2030
+      { d: '2030-01-01', name: '元旦', type: 'closed' },
+      { d: '2030-01-21', name: '马丁·路德·金纪念日', type: 'closed' },
+      { d: '2030-02-18', name: '总统日', type: 'closed' },
+      { d: '2030-04-19', name: '耶稣受难日', type: 'closed' },
+      { d: '2030-05-27', name: '阵亡将士纪念日', type: 'closed' },
+      { d: '2030-06-19', name: '六月节', type: 'closed' },
+      { d: '2030-07-03', name: '独立日前夕', type: 'early', earlyHours: 3, closeET: '13:00', closeBJT: '次日 01:00' },
+      { d: '2030-07-04', name: '独立日', type: 'closed' },
+      { d: '2030-09-02', name: '劳动节', type: 'closed' },
+      { d: '2030-11-28', name: '感恩节', type: 'closed' },
+      { d: '2030-11-29', name: '感恩节次日', type: 'early', earlyHours: 3, closeET: '13:00', closeBJT: '次日 02:00' },
+      { d: '2030-12-24', name: '平安夜', type: 'early', earlyHours: 3, closeET: '13:00', closeBJT: '次日 02:00' },
+      { d: '2030-12-25', name: '圣诞节', type: 'closed' },
+    ];
 
     function escHtml(v) {
       return String(v ?? '')
@@ -1759,15 +1862,126 @@
       }).join('');
     }
 
+    function getNewYorkTodayISO(now = new Date()) {
+      try {
+        const parts = new Intl.DateTimeFormat('en-US', {
+          timeZone: 'America/New_York',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit'
+        }).formatToParts(now);
+        const y = parts.find(p => p.type === 'year')?.value;
+        const m = parts.find(p => p.type === 'month')?.value;
+        const d = parts.find(p => p.type === 'day')?.value;
+        if (y && m && d) return `${y}-${m}-${d}`;
+      } catch (_) {}
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function isoToUtcMs(iso) {
+      const [y, m, d] = String(iso).split('-').map(Number);
+      return Date.UTC(y, (m || 1) - 1, d || 1);
+    }
+
+    function formatCnWeekday(iso) {
+      const names = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+      return names[new Date(isoToUtcMs(iso)).getUTCDay()] || '';
+    }
+
+    function formatRelativeDays(diffDays) {
+      if (diffDays <= 0) return '今日';
+      if (diffDays === 1) return '明天';
+      if (diffDays === 2) return '后天';
+      return `${diffDays} 天后`;
+    }
+
+    function getUpcomingNyseMarketEvent(todayIso = getNewYorkTodayISO()) {
+      const nonWeekend = NYSE_MARKET_EVENTS.filter(ev => {
+        const wd = new Date(isoToUtcMs(ev.d)).getUTCDay();
+        return wd >= 1 && wd <= 5;
+      });
+      const idx = nonWeekend.findIndex(ev => ev.d >= todayIso);
+      if (idx < 0) return null;
+      const primary = nonWeekend[idx];
+      const diffDays = Math.round((isoToUtcMs(primary.d) - isoToUtcMs(todayIso)) / 86400000);
+      const nextEv = nonWeekend[idx + 1] || null;
+      const followUp = (nextEv && Math.round((isoToUtcMs(nextEv.d) - isoToUtcMs(primary.d)) / 86400000) <= 3)
+        ? nextEv
+        : null;
+      return { primary, diffDays, followUp };
+    }
+
     function renderNextEvent() {
       const wrap = document.getElementById('event-card-wrap');
-      if (wrap) wrap.classList.toggle('hidden', !NEXT_EVENT_CONFIG.title);
-      const tEl = document.getElementById('event-card-title');
-      const dEl = document.getElementById('event-card-date');
-      const bEl = document.getElementById('event-card-body');
-      if (tEl) tEl.textContent = NEXT_EVENT_CONFIG.title;
-      if (dEl) dEl.textContent = NEXT_EVENT_CONFIG.dateLabel;
-      if (bEl) bEl.textContent = NEXT_EVENT_CONFIG.body;
+      const holSec = document.getElementById('event-holiday-section');
+      const custSec = document.getElementById('event-custom-section');
+      const hasCustom = Boolean(NEXT_EVENT_CONFIG && NEXT_EVENT_CONFIG.title);
+      const holInfo = getUpcomingNyseMarketEvent();
+      const hasHoliday = Boolean(holInfo);
+
+      if (wrap) wrap.classList.toggle('hidden', !hasHoliday && !hasCustom);
+
+      if (holSec) {
+        holSec.classList.toggle('hidden', !hasHoliday);
+        if (hasHoliday) {
+          const { primary, diffDays, followUp } = holInfo;
+          const isEarly = primary.type === 'early';
+          const hours = primary.earlyHours || 3;
+          const closeET = primary.closeET || '13:00';
+          const closeBJT = primary.closeBJT || '次日 02:00';
+          const weekday = formatCnWeekday(primary.d);
+          const rel = formatRelativeDays(diffDays);
+
+          const htEl = document.getElementById('event-holiday-title');
+          const hbEl = document.getElementById('event-holiday-badge');
+          const hdEl = document.getElementById('event-holiday-date');
+          const hBodyEl = document.getElementById('event-holiday-body');
+          const hNextEl = document.getElementById('event-holiday-next');
+
+          if (htEl) htEl.textContent = `美股休市 · ${primary.name}`;
+          if (hbEl) {
+            hbEl.textContent = isEarly ? `提前 ${hours} 小时收盘` : '全天休市';
+            hbEl.className = `holiday-badge ${isEarly ? 'holiday-badge-early' : 'holiday-badge-closed'}`;
+          }
+          if (hdEl) hdEl.textContent = `${primary.d} ${weekday} · ${rel}`;
+          if (hBodyEl) {
+            hBodyEl.textContent = isEarly
+              ? `半日交易，提前 ${hours} 小时收盘（美东 ${closeET} / 北京${closeBJT} 收盘，常规盘 09:30–${closeET} ET；合资格期权 13:15 ET 收盘）。`
+              : `全天休市（美股常规盘与期权市场全天不开盘）。`;
+          }
+          if (hNextEl) {
+            if (followUp) {
+              const fWd = formatCnWeekday(followUp.d);
+              const fDesc = followUp.type === 'early'
+                ? `提前 ${followUp.earlyHours || 3} 小时收盘，美东 ${followUp.closeET || '13:00'} / 北京${followUp.closeBJT || '次日 02:00'}`
+                : '全天休市';
+              hNextEl.textContent = `紧接着：${followUp.d} ${fWd} · ${followUp.name}（${fDesc}）`;
+              hNextEl.classList.remove('hidden');
+            } else {
+              hNextEl.textContent = '';
+              hNextEl.classList.add('hidden');
+            }
+          }
+        }
+      }
+
+      if (custSec) {
+        custSec.classList.toggle('hidden', !hasCustom);
+        custSec.classList.toggle('pt-3', hasHoliday && hasCustom);
+        custSec.classList.toggle('mt-3', hasHoliday && hasCustom);
+        custSec.classList.toggle('hairline-t', hasHoliday && hasCustom);
+        if (hasCustom) {
+          const tEl = document.getElementById('event-card-title');
+          const dEl = document.getElementById('event-card-date');
+          const bEl = document.getElementById('event-card-body');
+          if (tEl) tEl.textContent = NEXT_EVENT_CONFIG.title;
+          if (dEl) dEl.textContent = NEXT_EVENT_CONFIG.dateLabel;
+          if (bEl) bEl.textContent = NEXT_EVENT_CONFIG.body;
+        }
+      }
     }
 
     function renderReturns() {
