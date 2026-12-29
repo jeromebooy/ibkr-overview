@@ -1,18 +1,9 @@
 {
-  "contentHash": "dbb5ac3699d03d9cd314f83e781b62945dec033a324916a62d51d48baed2065c",
-  "cutoffDate": "20261228",
+  "contentHash": "abc88e396c84137c0ef8e87fb547e5d9113c1857a3dfb1135146876acce8385e",
+  "cutoffDate": "20261229",
   "flexDate": "20261228",
-  "lastUpdatedUtc": "2026-12-29 07:07 UTC",
+  "lastUpdatedUtc": "2026-12-29 23:07 UTC",
   "navSeries": [
-    {
-      "cash": -9419.9859,
-      "d": "20261208",
-      "divAccr": 38.33,
-      "intAccr": -2.49,
-      "opt": 0.0,
-      "stk": 37500.43,
-      "tot": 28116.2841
-    },
     {
       "cash": -9419.9859,
       "d": "20261209",
@@ -138,51 +129,60 @@
       "opt": -2439.9,
       "stk": 50193.0,
       "tot": 32346.1188
+    },
+    {
+      "cash": -15364.3312,
+      "d": "20261229",
+      "divAccr": 0.0,
+      "intAccr": -42.65,
+      "opt": -2420.0,
+      "stk": 49564.2877,
+      "tot": 31737.3065
     }
   ],
   "positions": {
     "GOOG": {
-      "prevPx": 289.2,
-      "px": 285.76,
-      "qDate": "20261228",
-      "qSrc": "Flex"
+      "prevPx": 285.76,
+      "px": 281.75,
+      "qDate": "20261229",
+      "qSrc": "yfinance-Close"
     },
     "META": {
-      "prevPx": 736.89,
-      "px": 729.11,
-      "qDate": "20261228",
-      "qSrc": "Flex"
+      "prevPx": 729.11,
+      "px": 722.07,
+      "qDate": "20261229",
+      "qSrc": "yfinance-Close"
     },
     "MSFT": {
-      "prevPx": 466.63,
-      "px": 463.73,
-      "qDate": "20261228",
-      "qSrc": "Flex"
+      "prevPx": 463.73,
+      "px": 461.84,
+      "qDate": "20261229",
+      "qSrc": "yfinance-Close"
     },
     "NOW   270521P00100000": {
-      "prevPx": 24.4134,
-      "px": 24.399,
-      "qDate": "20261228",
-      "qSrc": "Flex"
+      "prevPx": 24.399,
+      "px": 24.2,
+      "qDate": "20261229",
+      "qSrc": "yfinance-Opt"
     },
     "NVDA": {
-      "prevPx": 141.83,
-      "px": 141.85,
-      "qDate": "20261228",
-      "qSrc": "Flex"
+      "prevPx": 141.85,
+      "px": 140.11,
+      "qDate": "20261229",
+      "qSrc": "yfinance-Close"
     },
     "ORCL": {
-      "prevPx": 120.04,
-      "px": 117.71,
-      "qDate": "20261228",
-      "qSrc": "Flex"
+      "prevPx": 117.71,
+      "px": 115.26,
+      "qDate": "20261229",
+      "qSrc": "yfinance-Close"
     },
     "RKLB": {
-      "prevPx": 56.44,
-      "px": 54.205,
-      "qDate": "20261228",
-      "qSrc": "Flex"
+      "prevPx": 54.205,
+      "px": 53.67,
+      "qDate": "20261229",
+      "qSrc": "yfinance-Close"
     }
   },
-  "quoteSource": "Flex"
+  "quoteSource": "yfinance-Close + yfinance-Opt"
 }
