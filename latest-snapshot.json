@@ -1,18 +1,9 @@
 {
-  "contentHash": "cd7b27d5879a00bb9848406b68cf6752fa0b21b3d6f268ab25e84bc7f36f9fef",
-  "cutoffDate": "20261229",
+  "contentHash": "043974651996c1ed2f5e4f69084213be863a7f35df62477df3e5829172c104d8",
+  "cutoffDate": "20261230",
   "flexDate": "20261229",
-  "lastUpdatedUtc": "2026-12-30 07:08 UTC",
+  "lastUpdatedUtc": "2026-12-30 23:08 UTC",
   "navSeries": [
-    {
-      "cash": -9419.9859,
-      "d": "20261209",
-      "divAccr": 38.33,
-      "intAccr": -3.9,
-      "opt": 0.0,
-      "stk": 38343.95,
-      "tot": 28958.3941
-    },
     {
       "cash": -10469.5911,
       "d": "20261210",
@@ -138,57 +129,66 @@
       "opt": -2399.97,
       "stk": 50899.29,
       "tot": 31754.076
+    },
+    {
+      "cash": -16699.834,
+      "d": "20261230",
+      "divAccr": 0.0,
+      "intAccr": -45.41,
+      "opt": -2345.0,
+      "stk": 49928.4175,
+      "tot": 30838.1735
     }
   ],
   "positions": {
     "GOOG": {
-      "prevPx": 285.76,
-      "px": 281.75,
-      "qDate": "20261229",
-      "qSrc": "Flex"
+      "prevPx": 281.75,
+      "px": 278.39,
+      "qDate": "20261230",
+      "qSrc": "yfinance-Close"
     },
     "GRAB": {
-      "prevPx": 2.71,
-      "px": 2.67,
-      "qDate": "20261229",
-      "qSrc": "Flex"
+      "prevPx": 2.67,
+      "px": 2.61,
+      "qDate": "20261230",
+      "qSrc": "yfinance-Close"
     },
     "META": {
-      "prevPx": 729.11,
-      "px": 722.07,
-      "qDate": "20261229",
-      "qSrc": "Flex"
+      "prevPx": 722.07,
+      "px": 705.19,
+      "qDate": "20261230",
+      "qSrc": "yfinance-Close"
     },
     "MSFT": {
-      "prevPx": 463.73,
-      "px": 461.84,
-      "qDate": "20261229",
-      "qSrc": "Flex"
+      "prevPx": 461.84,
+      "px": 462.17,
+      "qDate": "20261230",
+      "qSrc": "yfinance-Close"
     },
     "NOW   270521P00100000": {
-      "prevPx": 24.399,
-      "px": 23.9997,
-      "qDate": "20261229",
-      "qSrc": "Flex"
+      "prevPx": 23.9997,
+      "px": 23.45,
+      "qDate": "20261230",
+      "qSrc": "yfinance-Opt"
     },
     "NVDA": {
-      "prevPx": 141.85,
-      "px": 140.11,
-      "qDate": "20261229",
-      "qSrc": "Flex"
+      "prevPx": 140.11,
+      "px": 136.67,
+      "qDate": "20261230",
+      "qSrc": "yfinance-Close"
     },
     "ORCL": {
-      "prevPx": 117.71,
-      "px": 115.26,
-      "qDate": "20261229",
-      "qSrc": "Flex"
+      "prevPx": 115.26,
+      "px": 113.42,
+      "qDate": "20261230",
+      "qSrc": "yfinance-Close"
     },
     "RKLB": {
-      "prevPx": 54.205,
-      "px": 53.67,
-      "qDate": "20261229",
-      "qSrc": "Flex"
+      "prevPx": 53.67,
+      "px": 53.46,
+      "qDate": "20261230",
+      "qSrc": "yfinance-Close"
     }
   },
-  "quoteSource": "Flex"
+  "quoteSource": "yfinance-Close + yfinance-Opt"
 }
