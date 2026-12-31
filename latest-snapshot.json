@@ -1,8 +1,8 @@
 {
-  "contentHash": "043974651996c1ed2f5e4f69084213be863a7f35df62477df3e5829172c104d8",
+  "contentHash": "0253b892c14a95b337c7e0bbbf1e3caaabe08a8d2cd5dbadebab026d7d44eb81",
   "cutoffDate": "20261230",
-  "flexDate": "20261229",
-  "lastUpdatedUtc": "2026-12-30 23:08 UTC",
+  "flexDate": "20261230",
+  "lastUpdatedUtc": "2026-12-31 07:07 UTC",
   "navSeries": [
     {
       "cash": -10469.5911,
@@ -131,13 +131,13 @@
       "tot": 31754.076
     },
     {
-      "cash": -16699.834,
+      "cash": -13919.7636,
       "d": "20261230",
       "divAccr": 0.0,
-      "intAccr": -45.41,
-      "opt": -2345.0,
-      "stk": 49928.4175,
-      "tot": 30838.1735
+      "intAccr": -47.82,
+      "opt": -2353.84,
+      "stk": 47144.52,
+      "tot": 30823.0964
     }
   ],
   "positions": {
@@ -145,50 +145,50 @@
       "prevPx": 281.75,
       "px": 278.39,
       "qDate": "20261230",
-      "qSrc": "yfinance-Close"
+      "qSrc": "Flex"
     },
     "GRAB": {
       "prevPx": 2.67,
       "px": 2.61,
       "qDate": "20261230",
-      "qSrc": "yfinance-Close"
+      "qSrc": "Flex"
     },
     "META": {
       "prevPx": 722.07,
       "px": 705.19,
       "qDate": "20261230",
-      "qSrc": "yfinance-Close"
+      "qSrc": "Flex"
     },
     "MSFT": {
       "prevPx": 461.84,
       "px": 462.17,
       "qDate": "20261230",
-      "qSrc": "yfinance-Close"
+      "qSrc": "Flex"
     },
     "NOW   270521P00100000": {
       "prevPx": 23.9997,
-      "px": 23.45,
+      "px": 23.5384,
       "qDate": "20261230",
-      "qSrc": "yfinance-Opt"
+      "qSrc": "Flex"
     },
     "NVDA": {
       "prevPx": 140.11,
       "px": 136.67,
       "qDate": "20261230",
-      "qSrc": "yfinance-Close"
+      "qSrc": "Flex"
     },
     "ORCL": {
       "prevPx": 115.26,
       "px": 113.42,
       "qDate": "20261230",
-      "qSrc": "yfinance-Close"
+      "qSrc": "Flex"
     },
     "RKLB": {
       "prevPx": 53.67,
       "px": 53.46,
       "qDate": "20261230",
-      "qSrc": "yfinance-Close"
+      "qSrc": "Flex"
     }
   },
-  "quoteSource": "yfinance-Close + yfinance-Opt"
+  "quoteSource": "Flex"
 }
