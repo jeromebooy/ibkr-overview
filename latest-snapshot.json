@@ -1,18 +1,9 @@
 {
-  "contentHash": "a09ebdf7f4ccc20a4432ca5cff2906b217f796ec359fe402e20427a568b08b96",
-  "cutoffDate": "20261231",
-  "flexDate": "20261231",
-  "lastUpdatedUtc": "2027-01-01 23:08 UTC",
+  "contentHash": "d635551f53e1174d7a2af1e88d1e1254a6450a78a5540b6bc613d85debf490c9",
+  "cutoffDate": "20270101",
+  "flexDate": "20270101",
+  "lastUpdatedUtc": "2027-01-02 07:08 UTC",
   "navSeries": [
-    {
-      "cash": -10469.5911,
-      "d": "20261211",
-      "divAccr": 38.25,
-      "intAccr": -6.79,
-      "opt": -2778.31,
-      "stk": 40263.58,
-      "tot": 27047.1389
-    },
     {
       "cash": -11607.6382,
       "d": "20261214",
@@ -138,55 +129,64 @@
       "opt": -2347.64,
       "stk": 50946.2,
       "tot": 30194.4958
+    },
+    {
+      "cash": -18353.6242,
+      "d": "20270101",
+      "divAccr": 0.0,
+      "intAccr": -50.44,
+      "opt": -2347.64,
+      "stk": 50946.2,
+      "tot": 30194.4958
     }
   ],
   "positions": {
     "GOOG": {
-      "prevPx": 278.39,
+      "prevPx": 277.68,
       "px": 277.68,
-      "qDate": "20261231",
+      "qDate": "20270101",
       "qSrc": "Flex"
     },
     "GRAB": {
-      "prevPx": 2.61,
+      "prevPx": 2.66,
       "px": 2.66,
-      "qDate": "20261231",
+      "qDate": "20270101",
       "qSrc": "Flex"
     },
     "META": {
-      "prevPx": 705.19,
+      "prevPx": 703.13,
       "px": 703.13,
-      "qDate": "20261231",
+      "qDate": "20270101",
       "qSrc": "Flex"
     },
     "MSFT": {
-      "prevPx": 462.17,
+      "prevPx": 457.31,
       "px": 457.31,
-      "qDate": "20261231",
+      "qDate": "20270101",
       "qSrc": "Flex"
     },
     "NOW   270521P00100000": {
-      "prevPx": 23.5384,
+      "prevPx": 23.4764,
       "px": 23.4764,
-      "qDate": "20261231",
+      "qDate": "20270101",
       "qSrc": "Flex"
     },
     "NVDA": {
-      "prevPx": 136.67,
+      "prevPx": 134.85,
       "px": 134.85,
-      "qDate": "20261231",
+      "qDate": "20270101",
       "qSrc": "Flex"
     },
     "ORCL": {
-      "prevPx": 113.42,
+      "prevPx": 111.04,
       "px": 111.04,
-      "qDate": "20261231",
+      "qDate": "20270101",
       "qSrc": "Flex"
     },
     "RKLB": {
-      "prevPx": 53.46,
+      "prevPx": 51.95,
       "px": 51.95,
-      "qDate": "20261231",
+      "qDate": "20270101",
       "qSrc": "Flex"
     }
   },
